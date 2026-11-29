@@ -92,6 +92,7 @@ REQUIRED_LOCAL_DOMAINS = {
         "link.com",
         "link.co",
         "onelink.com",
+        "braintree-api.com",
     },
     ROOT / "rules" / "speedtest.yaml": {"librespeed.org"},
     ROOT / "rules" / "microsoft_extra.yaml": {
