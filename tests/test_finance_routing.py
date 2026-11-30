@@ -45,12 +45,37 @@ CRYPTO_CASES = (
     "wp.isafepal.com",
     "static.isafepal.com",
     "ep.isafepal.com",
+    "bybit.com",
+    "api.bybit.com",
+    "bytick.com",
+    "api.bytick.com",
+    "s1.bycsi.com",
+    "byapis.com",
+    "bycbe.com",
+    "bymj.io",
+    "byabcde.com",
+    "byapps.net",
+    "byd3c3.com",
+    "bybit.biz",
+    "bybdc6.com",
+    "bybit-global.com",
+    "bybit.cloud",
+    "bybitglobal.com",
+    "bybit.eu",
+    "www.bybit.eu",
+    "bybit.nl",
+    "bybit.kz",
+    "bybit.ada.support",
 )
 EXACT_CONTROLS = (
     "sub.hsbc.edge.sdk.awswaf.com",
     "other.edge.sdk.awswaf.com",
     "sub.cdnhsbcrhostorage.azureedge.net",
     "other.azureedge.net",
+)
+CRYPTO_EXACT_CONTROLS = (
+    "sub.bybit.ada.support",
+    "other.ada.support",
 )
 SPOOF_CONTROLS = (
     "evil-wise.com",
@@ -60,6 +85,10 @@ SPOOF_CONTROLS = (
     "evil-safepal.com",
     "evil-safepal.io",
     "evil-isafepal.com",
+    "evil-bybit.com",
+    "evil-bytick.com",
+    "evil-bycsi.com",
+    "evil-bybit.eu",
 )
 # Deliberately broad overlaps expose a moved/missing local rule-set reference.
 OVERLAPS = {
@@ -73,6 +102,11 @@ OVERLAPS = {
         "DOMAIN-SUFFIX,vv1865.com",
         "DOMAIN-SUFFIX,safepal.com",
         "DOMAIN-SUFFIX,isafepal.com",
+        "DOMAIN-SUFFIX,bytick.com",
+        "DOMAIN-SUFFIX,bycsi.com",
+        "DOMAIN-SUFFIX,byapis.com",
+        "DOMAIN-SUFFIX,bybitglobal.com",
+        "DOMAIN,bybit.ada.support",
     ],
 }
 EXPECTED_REJECT_ALLOW = {
@@ -208,6 +242,8 @@ def main() -> None:
             assert first_policy(records, host) == expected_crypto, (name, host, first_policy(records, host))
         for host in EXACT_CONTROLS:
             assert first_policy(records, host) != "DIRECT", (name, host, first_policy(records, host))
+        for host in CRYPTO_EXACT_CONTROLS:
+            assert first_policy(records, host) != expected_crypto, (name, host, first_policy(records, host))
         for host in SPOOF_CONTROLS:
             assert first_policy(records, host) not in {"DIRECT", expected_hk, expected_crypto}, (
                 name,
@@ -238,11 +274,14 @@ def main() -> None:
     assert "DOMAIN-SUFFIX,safepal.com" not in reject_allow
     assert "DOMAIN-SUFFIX,safepal.io" not in reject_allow
     assert "DOMAIN-SUFFIX,isafepal.com" not in reject_allow
+    assert "DOMAIN-SUFFIX,bybit.com" not in reject_allow
+    assert "DOMAIN-SUFFIX,bytick.com" not in reject_allow
+    assert "DOMAIN-SUFFIX,bybit.eu" not in reject_allow
 
     print(
         f"Finance routing contracts passed: {len(DIRECT_CASES)} direct, {len(HK_CASES)} HK, "
-        f"{len(CRYPTO_CASES)} crypto, {len(EXACT_CONTROLS)} exact-host and {len(SPOOF_CONTROLS)} "
-        "spoof controls across seven production configs."
+        f"{len(CRYPTO_CASES)} crypto, {len(EXACT_CONTROLS) + len(CRYPTO_EXACT_CONTROLS)} exact-host and "
+        f"{len(SPOOF_CONTROLS)} spoof controls across seven production configs."
     )
 
 
