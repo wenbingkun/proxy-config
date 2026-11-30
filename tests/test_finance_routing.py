@@ -65,6 +65,14 @@ CRYPTO_CASES = (
     "www.bybit.eu",
     "bybit.nl",
     "bybit.kz",
+    "api3.ng-dex.com",
+    "ws2.ng-dex.com",
+    "api.wsot2022.com",
+    "api.ffbbbdc6d3c353211fe2ba39c9f744cd.com",
+    "sumsub.com",
+    "api.sumsub.com",
+    "static.sumsub.com",
+    "in.sumsub.com",
     "bybit.ada.support",
 )
 EXACT_CONTROLS = (
@@ -89,6 +97,9 @@ SPOOF_CONTROLS = (
     "evil-bytick.com",
     "evil-bycsi.com",
     "evil-bybit.eu",
+    "evil-ng-dex.com",
+    "evil-wsot2022.com",
+    "evil-sumsub.com",
 )
 # Deliberately broad overlaps expose a moved/missing local rule-set reference.
 OVERLAPS = {
@@ -277,6 +288,8 @@ def main() -> None:
     assert "DOMAIN-SUFFIX,bybit.com" not in reject_allow
     assert "DOMAIN-SUFFIX,bytick.com" not in reject_allow
     assert "DOMAIN-SUFFIX,bybit.eu" not in reject_allow
+    assert "DOMAIN-SUFFIX,ng-dex.com" not in reject_allow
+    assert "DOMAIN-SUFFIX,sumsub.com" not in reject_allow
 
     print(
         f"Finance routing contracts passed: {len(DIRECT_CASES)} direct, {len(HK_CASES)} HK, "
