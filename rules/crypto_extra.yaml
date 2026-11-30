@@ -100,6 +100,10 @@ domain_suffix:
   - bybit.eu
   - bybit.nl
   - bybit.kz
+  - ng-dex.com
+  - wsot2022.com
+  - ffbbbdc6d3c353211fe2ba39c9f744cd.com
+  - sumsub.com
 
 domain:
   - base.org
