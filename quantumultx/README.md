@@ -33,7 +33,10 @@ hostname =   需要解密的域名列表（如 *.example.com）
 
 > MitM 信息可以从 Quantumult X 的"MitM"设置页面导出，或者生成新证书后复制过来。
 
-再把 `[policy]` 末尾 16 行 `ssid=… · 自动, …, HOME_SSID:DIRECT` 中的 `HOME_SSID` 全部换成家里 Wi-Fi 的名称（见下文[家庭 / 外出自动切换](#家庭--外出自动切换)）。2.4G 与 5G 名称不同时，每行末尾各追加一项 `, <SSID>:DIRECT`。同时替换 `[dns]` 全局 `doh-server` 行的 `excluded_ssids=HOME_SSID`；多个家庭 SSID 时，排除列表须包含与上述策略相同的全部家庭网络名称，并逐个网络验证 DNS 切换。以后新增或改名时，两处同步更新。家庭 SSID 只写在设备本地，不提交到仓库。
+接着把家庭 Wi-Fi 名称替换到以下两处（只留设备本地，不进仓库；日后新增或改名时两处同步改）：
+
+- `[policy]` 末尾 16 行 `ssid=… · 自动, …, HOME_SSID:DIRECT` 中的 `HOME_SSID`（详见[家庭 / 外出自动切换](#家庭--外出自动切换)）；2.4G 与 5G 不同名时，每行末尾追加 `, <SSID>:DIRECT`。
+- `[dns]` 全局 `doh-server` 行的 `excluded_ssids=HOME_SSID`；有多个家庭 SSID 时须填全全部名称，并逐个网络验证 DNS 切换。
 
 **第 3 步：导入 Quantumult X**
 
@@ -57,19 +60,25 @@ hostname =   需要解密的域名列表（如 *.example.com）
 | 铁路 12306 | `rewrite/12306.snippet`（墨鱼 `12306.js` 的可读托管副本 `scripts/12306-ads.js`）：`ad.12306.cn` 直连后在本地回应广告位请求。在重写（带 `#regout=^host%2C&ntf=0`）和分流各加载一次；分流放在 `[filter_remote]` 第一项、不带 `force-policy`，才能排在 AdRules 的拒绝之前。代价是这个主机上的其他请求也不再被拒绝 |
 | Reddit | `rewrite/fmz200-Reddit.snippet`：去掉推广帖并取消 NSFW 遮罩，不伪装 Premium。墨鱼版的脚本是混淆的，无法审核，所以不用 |
 
-`[rewrite_remote]` 的顺序（2026-10-25）：专用重写在前，开屏补充其次，blackmatrix7 去广告排在最后。bm7 全部是请求阶段的拒绝，其中普通 `reject` 返回 404，短时间内重复的请求还会延迟 0–5 秒。QX 没有说明不同资源之间的规则按什么顺序匹配；按配置顺序推断，bm7 放在最后，同一地址就由专用重写自己处理（200、`{}`、1 像素图、echo 或脚本）。少数专用规则本身就是 `reject`（虎扑、中国移动各有几条），那些地址会从 bm7 的 200 变成 404。如果 QX 是不分类型、整体取第一条命中，高德首页、消息等原来被 bm7 拒绝的接口，会改由专用脚本处理响应；这一点要以真机为准。`tests/test_qx_config.py` 校验最后两项。
+**`[rewrite_remote]` 顺序**（2026-10-25 起）：**专用重写 → 开屏补充 → blackmatrix7 去广告**（`tests/test_qx_config.py` 守卫最后两项）。
 
-KOP 资源解析器及四个辅助脚本（IP_API、地理位置、节点信息、流媒体查询）均引用原站完整提交，版本以模板为准。升级前重新核验字节及对应功能，辅助任务的时间、开关保持现有设置；固定脚本不冻结查询服务的响应。
+- bm7 全是请求阶段的拒绝，其中普通 `reject` 返回 404，短时间重复请求还会延迟 0–5 秒。QX 未写明跨资源的匹配顺序；按配置顺序推断，bm7 放在最后时同一地址会由专用重写自己处理（200、`{}`、1 像素图、echo 或脚本）。
+- 少数专用规则本身写的是 `reject`（虎扑、中国移动各有几条），对应地址会从 bm7 的 200 变成 404。若 QX 实际是不分类型整体取首条命中，高德首页、消息等原被 bm7 拒绝的接口会转由专用脚本处理响应，以真机表现为准。
 
-脚本固定版本及来源记录在资源文件头和生成器中。fmz200 的混合资源含分流时需在 `[rewrite_remote]`、`[filter_remote]` 各引用一次，并开启 `opt-parser=true`；只有重写的资源不加分流。微信公众号、美团外卖、虎扑、米家、猫眼、乐刻、豆瓣 App、中国移动为按需启用的补充。
+KOP 资源解析器及四个辅助脚本（IP_API、地理位置、节点信息、流媒体查询）均固定到原站完整提交，版本以模板为准。升级前重新核验字节与功能，辅助任务的时间和开关保持现有设置；注意固定脚本并不会冻结上游查询服务的响应。
 
-知乎重写 URL 的 `#regout=^(USER-AGENT|IP6-CIDR)%2C&ntf=0` 排除会被解析为 `url reject` 策略的混合分流行；独立分流 URL 不加此参数。保留模板参数，避免出现多余策略组。
+脚本固定版本与来源记录在资源文件头和生成器里。fmz200 的混合资源含分流时，须在 `[rewrite_remote]`、`[filter_remote]` 各引用一次并开启 `opt-parser=true`；纯重写资源不加分流。微信公众号、美团外卖、虎扑、米家、猫眼、乐刻、豆瓣 App、中国移动均为按需启用的补充。
 
-Safari 超级搜索要求默认搜索引擎为 DuckDuckGo；App Store 地区页面跳转不改变 Apple 账号地区，跨区下载仍需切换账号或地区。
+知乎重写 URL 上的 `#regout=^(USER-AGENT|IP6-CIDR)%2C&ntf=0` 用来排除会被解析为 `url reject` 策略的混合分流行（独立分流 URL 不加此参数）；请保留模板参数，以免冒出多余策略组。
 
-哔哩哔哩：使用仓库内冻结的旧版规则 `quantumultx/rewrite/bilibili_ad.conf`（deezertidal 转载的墨鱼 `biliad.conf`，最后更新 2023-06-08），其失效的 `bilibili_json.js` 已替换为仓库内 `quantumultx/scripts/bilibili_json-safe.js`（以墨鱼 GitHub 删除前的最后一版为基线，2026-10-07 修正单次完成；旧脚本保留回滚）。上游均已停更，仓库仅做明确的安全与健壮性修正；它解密 `app.bilibili.com` 等 B 站接口主机，有意不解密 `grpc.biliapi.net`；只要解密 `app.bilibili.com`，Quantumult X 下历史记录与评论区加载就可能偏慢。视频播放页的广告（播放器下方的推广卡等）来自 `grpc.biliapi.net` 上的 `bilibili.app.viewunite` 接口，冻结版处理不到，真机已确认；在 QX 上接受这一点：要去掉它，需要解密 `grpc.biliapi.net` 并另加处理该接口的规则，这会让加载再次变慢。不要与墨鱼自建站 `BiliBiliAds.conf` 或 Biliverse ADBlock 同时启用。
+Safari 超级搜索要求默认搜索引擎设为 DuckDuckGo；App Store 地区页面跳转不改变 Apple 账号地区，跨区下载仍须切账号或地区。
 
-冻结版的规则、`bilibili_json-safe.js` 和两个外部脚本（app2smile `bilibili-proto.js`、yjqiang `bilibili_dynamic.js`，链接固定到 2026-09-30 的提交）都不会随上游变化。它自带 hostname，使用 `opt-parser=true` 与原版一致，不需要 `#outhn=*`，也不依赖「仓库自定义重写」。脚本会把「我的」页会员字段改成大会员样式，这只影响客户端显示，不会获得服务端会员权益。冻结版中动态相关的两条规则原文都含 `DynAll`，其中 app2smile 那条的正则还包含 `app.bilibili.com` 上的旧接口 `view.v1.View/View`（如上，当前视频页广告不经过它），若要排除它们，把 bootstrap 中的链接写成 `https://raw.githubusercontent.com/wenbingkun/proxy-config/main/quantumultx/rewrite/bilibili_ad.conf#out=DynAll`（链接原本没有 `#` 参数，首个参数用 `#`，之后的参数才用 `&` 连接），这会把 app2smile 那条整行去掉；此做法未经真机验证。
+### 哔哩哔哩（仓库冻结版）
+
+- **来源与修正**：使用仓库冻结的 `quantumultx/rewrite/bilibili_ad.conf`（deezertidal 转载的墨鱼 `biliad.conf`，最后更新 2023-06-08），原失效脚本 `bilibili_json.js` 已替换为 `quantumultx/scripts/bilibili_json-safe.js`（基于墨鱼删库前最后一版，2026-10-07 修正单次完成并做安全与健壮性修正；旧脚本保留供回滚）。上游均已停更，不要与墨鱼自建站 `BiliBiliAds.conf` 或 Biliverse ADBlock 同开。
+- **MitM 取舍与已知限制**：该规则解密 `app.bilibili.com` 等接口主机，但有意不解密 `grpc.biliapi.net`——只要解密 `app.bilibili.com`，QX 下历史记录和评论区加载就可能偏慢。视频播放页下方的推广卡来自 `grpc.biliapi.net` 的 `bilibili.app.viewunite` 接口，冻结版处理不到（真机已确认）；QX 上接受这一限制：要去掉它，除了要解密 `grpc.biliapi.net`，还需另加处理该接口的规则，这会让加载再次变慢。
+- **冻结边界与可选参数**：规则、`bilibili_json-safe.js` 以及两份外部脚本（app2smile `bilibili-proto.js`、yjqiang `bilibili_dynamic.js`，固定到 2026-09-30 提交）均不随上游变动。它自带 hostname，沿用 `opt-parser=true`，无需 `#outhn=*`，也不依赖「仓库自定义重写」。脚本把「我的」页改成大会员样式仅影响本地显示，不获得真实权益。
+- **排除动态规则（未经真机验证）**：冻结版两条动态规则均含 `DynAll`（app2smile 那条还含 `app.bilibili.com` 旧接口 `view.v1.View/View`，当前播放页广告不走它）。若想排除，可将 bootstrap 中的链接改为 `https://raw.githubusercontent.com/wenbingkun/proxy-config/main/quantumultx/rewrite/bilibili_ad.conf#out=DynAll`（原链接无 `#` 参数，首个参数用 `#`，后续才用 `&`），会把 app2smile 那条整行去掉。
 
 ## 家庭 / 外出自动切换
 
@@ -99,8 +108,6 @@ https://raw.githubusercontent.com/wenbingkun/proxy-config/main/quantumultx/filte
 
 ## 兼容与已知限制
 
-旧 `AmapPageCleanup.conf`、`StartUpGaps.conf`、`UmetripAds.conf` 及其他已替换资源保留公开路径供兼容回滚，不与当前同 App 入口同时启用。高德不再单独加载页面净化；航旅旧新入口也不并用。
-
-高德合并版本在 Surge 验收通过，用户随后反馈 QX/Loon 实测正常；模拟测试只证明接口处理和业务字段保护，不能替代后续版本的真机复测。微博国际版当前效果差异已接受。微信小程序（问卷管家）开屏仍有残留；一嗨只匹配四张已验证投放图片，新素材需要补充。`ddgksf2013.top` 迁移维护期间不可达，运行资源使用冻结副本；未取得的上游新版不视为已同步。
-
-2026-10-07 知乎托管规则改用仓库脚本保留外链原 HTTP(S) 协议、解码目标一次；非 HTTP(S)、重复目标或不合法目标返回 400。搜索推荐按 JSON 字段处理，避免破坏相邻字段。航旅 `umetrip-safe.js` 无改动时透传；有改动但含不安全整数时保留原响应并记录原因，可能保留广告。以上新修正版待真机验收，旧脚本路径保留。
+- **旧路径兼容**：旧 `AmapPageCleanup.conf`、`StartUpGaps.conf`、`UmetripAds.conf` 及其他已替换资源仍保留公开路径供回滚，但不要与当前同 App 入口同时启用（高德不再单独加载页面净化，航旅新旧入口也不并用）。
+- **验证边界与已知残留**：高德合并版在 Surge 验收通过，用户随后反馈 QX / Loon 实测正常（模拟测试只证明接口处理和业务字段保护，后续版本仍须真机复测）。微博国际版当前效果差异已接受；微信小程序（问卷管家）开屏仍有残留；一嗨只匹配四张已验证投放图片，新素材需补充。
+- **冻结副本与脚本行为**：`ddgksf2013.top` 迁移维护期间不可达，运行资源均使用冻结副本，未取得的上游新版不视为已同步。知乎托管脚本保留外链原 HTTP(S) 协议、解码目标一次（非 HTTP(S)、重复或不合法目标返回 400），搜索推荐按 JSON 字段处理；航旅 `umetrip-safe.js` 无改动时透传，有改动但含不安全整数时保留原响应并记录原因（可能保留广告），旧脚本路径保留供回滚。
