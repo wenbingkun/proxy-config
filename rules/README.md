@@ -13,7 +13,7 @@
 
 ## 日常维护
 
-日常使用中，你的操作只有以下几步：
+日常维护按以下步骤在仓库根目录执行：
 
 ```bash
 # 1. 编辑规则文件（见下节"添加自定义规则"）
@@ -22,25 +22,17 @@ vim rules/ai_extra.yaml
 # 2. 重新生成客户端专用文件
 python3 scripts/build_rules.py
 
-# 3. 生成 ShellCrash 路由器公开策略模板
+# 3. 如涉及策略或主配置变动，同步生成 ShellCrash 路由器公开策略模板
 python3 scripts/build_router_config.py
 
-# 4. 可选：校验生成结果是否正确（返回 0 表示通过）
-python3 scripts/build_rules.py --check
-python3 scripts/build_router_config.py --check
-python3 tests/test_deploy_shellcrash.py
-python3 tests/test_rule_provider_scope.py
+# 4. 提交前全量检查（任一失败即停；离线迭代可用 --offline，提交前仍须跑无参数全量）
+sh scripts/check_all.sh
 
-# 轻量检查外部规则、QX 脚本和图标，不会保存下载内容
+# 可选：轻量巡检外部规则、脚本和图标，不会保存下载内容
 python3 scripts/check_remote_resources.py --mode light
-
-# 5. 推送到 GitHub
-git add .
-git commit -m "feat: 添加 xxx 规则"
-git push
 ```
 
-推送完成后：
+检查通过后，遵循 [AGENTS.md](../AGENTS.md#工作流程) 完成独立审核、在功能分支按 Conventional Commits 提交（避免直接 `git add .` 误带未跟踪文件），经 PR 授权合入 `main`。合入后：
 
 | 客户端 | 同步方式 | 生效时间 |
 |---|---|---|
@@ -113,14 +105,14 @@ rule_sets:
 
 > `clash_policy` 和 `qx_policy` 的值必须与你的客户端配置中的策略组名称完全一致。
 
-### 第 3 步：生成并推送
+### 第 3 步：生成、检查并按流程合入
 
 ```bash
 python3 scripts/build_rules.py
-git add .
-git commit -m "feat: 添加 my_service 规则"
-git push
+sh scripts/check_all.sh
 ```
+
+通过检查后，按 [AGENTS.md](../AGENTS.md#工作流程) 完成独立审核与功能分支 PR 合入 `main`（新增规则集还需按下方说明补齐各端引用行）。
 
 脚本会自动生成：
 - `mihomo/rules/my_service.yaml` — Clash rule-provider 格式

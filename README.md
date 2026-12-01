@@ -36,18 +36,12 @@ proxy-config/
 ```bash
 vim rules/ai_extra.yaml              # 1. 编辑规则源
 python3 scripts/build_rules.py       # 2. 生成四条客户端线的规则文件
-git commit -am "feat: ..." && git push   # 3. 设备按各自刷新周期加载
+sh scripts/check_all.sh              # 3. 提交前全量检查（任一失败即停）
 ```
 
-改策略组、规则映射或主配置时，还要运行 `scripts/build_router_config.py` 并按同步边界更新设备，详见 [rules/README.md](rules/README.md)。
+改策略组、规则映射或主配置时，还要运行 `python3 scripts/build_router_config.py` 并按同步边界更新设备，详见 [rules/README.md](rules/README.md)。
 
-提交前检查：
-
-```bash
-sh scripts/check_all.sh
-```
-
-清单只维护在这个脚本里，CI 也调用它。`tests/test_shellcrash_override.py` 需要 Mihomo 核心与 ShellCrash 覆写脚本，由 CI 运行。
+提交与合入遵循 [AGENTS.md](AGENTS.md#工作流程) 的独立审核与 PR 流程（审核通过后再在功能分支提交、开 PR 并经授权合入 `main`），合入后设备按各自刷新周期拉取更新。检查清单只维护在 `scripts/check_all.sh` 中，CI 也调用同一脚本；`tests/test_shellcrash_override.py` 需要 Mihomo 核心与 ShellCrash 覆写脚本，由 CI 运行。
 
 ## 安全
 

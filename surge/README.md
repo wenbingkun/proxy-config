@@ -67,7 +67,7 @@ Loon 上高德、知乎用的是 Kelee 的插件（小红书 2026-10-05 起、�
 
 冻结转换的共同修改：脚本名编号保证唯一；模块里的 IP 规则加 `no-resolve`（否则排在规则最前面的 IP 规则会让每个请求先在本地解析）；QX 的 `response-body` 由 Script-Hub 转成它的 `replace-body.js`，固定到 Script-Hub `6b4fb62`。
 
-生成：`python3 scripts/build_surge_modules.py`，每个来源生成一个模块（参数在生成时写入，例如空降助手 `#`、YouTube 与 Siri 用作者默认值）；`--check` 联网重新生成并比对，CI 也会运行。kokoryh 等模块引用的脚本仍跟随各自上游（与 Loon 相同）；`SOURCES` 中写了 `pins` 的来源例外，生成时把脚本换成审核过的提交（目前是微信读书）。Surge 只执行第一个匹配的 http-response 脚本和第一个匹配的 header 模式 URL Rewrite，所以 `SOURCES` 保持 Loon 的插件顺序，转换的 QX 规则保持 QX 原顺序。
+生成：`python3 scripts/build_surge_modules.py`，每个来源生成一个模块（参数在生成时写入，例如空降助手 `#`、YouTube 与 Siri 用作者默认值）；`--check` 联网重新生成并比对，CI 也会运行。kokoryh 等模块引用的脚本仍跟随各自上游（与 Loon 相同）；`SOURCES` 中写了 `pins` 的来源例外，生成时把脚本换成审核过的提交（目前为 YouTube、微信外链、微信读书）。Surge 只执行第一个匹配的 http-response 脚本和第一个匹配的 header 模式 URL Rewrite，所以 `SOURCES` 保持 Loon 的插件顺序，转换的 QX 规则保持 QX 原顺序。
 
 多个模块之间谁先执行，Surge 文档没有说明，所以 Loon 里「专用插件排在 blackmatrix7 合集之前」的先后在 Surge 上没有保证。2026-10-05 的核对结果：
 
@@ -183,4 +183,4 @@ find "$T" -type f -exec chmod 600 {} +
 
 旧豆瓣网页、神机重定向及高德页面净化仅供兼容回滚，不是推荐安装项。微信小程序开屏、一嗨新素材等限制见 [QX 说明](../quantumultx/README.md#兼容与已知限制)。本地模块不自动更新，修改仓库后需同步本地副本并重载，核对实际脚本路径和启用状态。
 
-2026-10-07 安全修正版：知乎外链由请求脚本保留原 HTTP(S) 协议，非法目标返回 400；搜索推荐按 JSON 结构处理。航旅无改动时透传，有清理需求但含不安全整数时也透传并记录原因，可能保留广告。新脚本与生成模块待真机验收；旧脚本路径保持可用。
+知乎与航旅当前脚本行为：知乎外链由请求脚本保留原 HTTP(S) 协议，非法目标返回 400，搜索推荐按 JSON 结构处理；航旅无改动时透传，有清理需求但含不安全整数时也透传并记录原因（可能保留广告），旧脚本路径保留供回滚。
