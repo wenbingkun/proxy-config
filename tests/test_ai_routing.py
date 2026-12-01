@@ -65,6 +65,13 @@ AI_CASES = (
     "accounts.spacex.ai",
     "muse.ai",
     "hatch.metaaivm.com",
+    "www.llama.com",
+    "cf.metaaiusercontent.com",
+    "s.metaaiusercontent.com",
+    "h.metaaiusercontent.com",
+    "s.ecto1usercontent.com",
+    "cf.ecto1usercontent.com",
+    "app.meta-agents-apps.workers.dev",
 )
 SHARED_CONTROLS = (
     "storage.googleapis.com",
@@ -81,9 +88,12 @@ SHARED_CONTROLS = (
     "other.cloudinary.com",
     "other.webpubsub.azure.com",
     "other.b-cdn.net",
+    "other.workers.dev",
     "cloudflare-ech.com",
     "widget.claudemcpcontent.com.example.net",
     "evil-claude.app",
+    "evil-metaaiusercontent.com",
+    "evil-ecto1usercontent.com",
 )
 EXACT_CONTROLS = (
     "child.servd-anthropic-website.b-cdn.net",
@@ -99,9 +109,11 @@ OVERLAPS = {
                   "DOMAIN-SUFFIX,blob.core.windows.net", "DOMAIN-SUFFIX,webpubsub.azure.com"],
     "GitHub": ["DOMAIN-SUFFIX,githubusercontent.com", "DOMAIN-SUFFIX,github.com"],
     "WhatsApp": ["DOMAIN,graph.facebook.com"],
+    "Cloudflare": ["DOMAIN-SUFFIX,workers.dev"],
     "Amazon": ["DOMAIN-SUFFIX,amazonaws.com"],
     "ProxyLite": ["DOMAIN-SUFFIX,claude.app", "DOMAIN-SUFFIX,poecdn.net",
-                  "DOMAIN-SUFFIX,cursorapi.com", "DOMAIN-SUFFIX,codeiumdata.com"],
+                  "DOMAIN-SUFFIX,cursorapi.com", "DOMAIN-SUFFIX,codeiumdata.com",
+                  "DOMAIN-SUFFIX,metaaiusercontent.com", "DOMAIN-SUFFIX,llama.com"],
 }
 
 

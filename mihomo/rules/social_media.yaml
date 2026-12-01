@@ -2,6 +2,12 @@
 # Source: rules/social_media.yaml
 payload:
   - DOMAIN-SUFFIX,threads.net
+  - DOMAIN-SUFFIX,threads.com
+  - DOMAIN-SUFFIX,fb.gg
+  - DOMAIN-SUFFIX,fb.watch
+  - DOMAIN-SUFFIX,fbwat.ch
+  - DOMAIN-SUFFIX,tfbnw.net
+  - DOMAIN-SUFFIX,atmeta.com
   - DOMAIN-SUFFIX,bsky.app
   - DOMAIN-SUFFIX,pixiv.net
   - DOMAIN-SUFFIX,redditspace.com

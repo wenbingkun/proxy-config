@@ -41,8 +41,12 @@ domain_suffix:
   - meta.ai
   - metaaivm.com
   - muse.ai
+  - llama.com
 
   # Content, authentication and model backends need the same policy on every client.
+  - metaaiusercontent.com
+  - ecto1usercontent.com
+  - meta-agents-apps.workers.dev
   - claude.app
   - claudemcpcontent.com
   - claudemcpclient.com
