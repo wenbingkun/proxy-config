@@ -2,7 +2,7 @@
 
 > 返回 [总览](../README.md)。下文仓库命令均在仓库根目录执行。
 
-`rules/` 是仓库自维护规则的唯一编辑入口，由 `scripts/build_rules.py` 生成各端格式（此外同目录还存放上游治理元数据 `upstreams.yaml` 与可变 MitM 容器漂移基线 `mutable_container_baselines.yaml`，均不作为规则源解析）：
+`rules/` 是仓库自维护规则的唯一编辑入口，由 `scripts/build_rules.py` 生成四端格式（同目录里的 `upstreams.yaml` 和 `mutable_container_baselines.yaml` 分别是上游治理元数据和可变 MitM 容器漂移基线，不会被当作规则源解析）：
 
 | 产物 | 客户端 |
 |---|---|
@@ -44,7 +44,7 @@ python3 scripts/check_remote_resources.py --mode light
 
 **主配置与远程资源内容的同步边界**
 
-上表说明已配置资源或部署任务的更新方式，不代表推送任意文件都会更新设备。按本仓库的本地导入方式使用 QX、Clash Verge Rev 时，还需区分：
+上表说的是“已经配置好的远程资源或部署任务”如何更新，并不代表推了任意文件，设备就会自动跟上。按本地导入方式使用 QX 和 Clash Verge Rev 时，要分清下面几类改动：
 
 | 改动类型 | Quantumult X | Clash Verge Rev（Windows） | ShellCrash（路由器） |
 |---|---|---|---|
@@ -53,9 +53,16 @@ python3 scripts/check_remote_resources.py --mode light
 | 增删资源引用、调整主配置中的规则映射 | 更新 `[filter_remote]` 资源行及 `force-policy`，或相应 `[filter_local]` | 更新配置副本中的 `rule-providers`、`rules` 等定义 | 同上，仅限策略模板管理的部分 |
 | 其他本地主配置 | `[general]`、`[dns]`、`[rewrite_remote]`、`[task_local]` 等条目需按修改内容手动同步；已有远程内容仍按各自机制更新 | 主配置运行参数及 Verge 本地覆写分别按实际来源修改 | ShellCrash 本地 DNS、TUN、sniffer、任务及覆写设置按各自部署说明处理，不由策略模板统一覆盖 |
 
-手动同步时只改对应条目，保留 QX 的订阅、MitM 私密材料及其他本地设置；Windows 重新导入前也需保留或重新填写本地订阅及必要设置。设备已保存的组选择不保证随候选顺序变化而重置；原候选被删除时，需检查客户端实际回退到哪一项。
+手动同步时只改需要动的那几行，留好 QX 的订阅、MitM 私密材料和其他本地设置；Windows 重新导入前也要记得保留或重新填回本地订阅与必要选项。另外，设备已保存的策略组选择不保证随候选顺序变化而重置；如果原来选中的候选被删掉了，要确认一下客户端实际回退到了哪一项。
 
-远程资源巡检每周由 GitHub Actions 自动以 `full` 模式执行，手动触发 `Remote Resources` workflow 时可选 `light` 或 `full`：巡检覆盖各端实际配置依赖以及仓库托管的重写/插件容器（含保留用于兼容回滚的历史重写与插件文件），使用有限并发与超时，不 clone 上游仓库，也不把响应写入 Git；`light` 模式读取每项前 4 KiB 识别 404、HTML 错误页及错误图标类型，`full` 模式额外下载完整规则正文校验 Clash YAML / Surge 语法、Mihomo provider 的 IP 覆盖漂移与固定脚本上游字节变化。失败日志会隐藏 URL 查询参数，避免泄漏可能存在的 token。
+**远程资源巡检**
+
+GitHub Actions 每周会自动以 `full` 模式跑一次巡检，手动触发 `Remote Resources` workflow 时可选 `light` 或 `full`：
+
+- **覆盖范围与边界**：覆盖各端实际依赖以及仓库托管的重写/插件容器（包含保留用于兼容回滚的历史文件）；采用有限并发与超时，不 clone 上游仓库，也不把响应写进 Git。
+- **`light` 模式**：只读每项前 4 KiB，快速抓出 404、HTML 错误页和错误的图标类型。
+- **`full` 模式**：额外下载完整规则正文，校验 Clash YAML / Surge 语法、Mihomo provider 的 IP 覆盖漂移，以及固定脚本的上游字节变化。
+- **日志脱敏**：失败日志会自动隐藏 URL 查询参数，避免把可能存在的 token 漏出去。
 
 ## 添加自定义规则
 

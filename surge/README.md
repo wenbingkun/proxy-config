@@ -2,7 +2,8 @@
 
 > 返回 [总览](../README.md)。下文仓库命令均在仓库根目录执行。
 
-> **2026-10-24 起冻结**：试用 7 天后暂不购买。不再新增或更新 App 改写模块（`SOURCES` 的固定版本、`modules/converted/` 冻结转换件保持不动）；规则层和策略组随仓库照常更新，测试继续保证配置可用。冻结的是 Surge 专用适配，不是整个依赖闭包：例如 `modules/rewrite/xiaohongshu.sgmodule` 仍引用仓库 `main` 上与 QX、Loon 共用的脚本，共享脚本改动时这里也会变。恢复使用时按下文安装，并重新做真机验收，不沿用 2026-10 的验收结论。见 [AGENTS.md](../AGENTS.md)。
+> **2026-10-24 起冻结**：7 天试用结束后暂不购买。App 改写模块已停止新增与更新（`SOURCES` 固定版本与 `modules/converted/` 冻结转换件保持不动），但规则层和策略组仍随仓库照常维护，测试继续保障可用。
+> 注意冻结的是 Surge 专用适配，不是整个依赖闭包——例如 `modules/rewrite/xiaohongshu.sgmodule` 仍引用仓库 `main` 上三端共用的脚本，共享脚本改动时这里也会同步变。日后恢复使用时，请按下文重装并重做真机验收，不要沿用 2026-10 的结论。详见 [AGENTS.md](../AGENTS.md)。
 
 Surge 曾是试用中的第四个客户端，与 Loon、QX 不要同时开启 VPN。结构是**托管配置 + 本地分离配置**：
 
@@ -69,15 +70,13 @@ Loon 上高德、知乎用的是 Kelee 的插件（小红书 2026-10-05 起、�
 
 生成：`python3 scripts/build_surge_modules.py`，每个来源生成一个模块（参数在生成时写入，例如空降助手 `#`、YouTube 与 Siri 用作者默认值）；`--check` 联网重新生成并比对，CI 也会运行。kokoryh 等模块引用的脚本仍跟随各自上游（与 Loon 相同）；`SOURCES` 中写了 `pins` 的来源例外，生成时把脚本换成审核过的提交（目前为 YouTube、微信外链、微信读书）。Surge 只执行第一个匹配的 http-response 脚本和第一个匹配的 header 模式 URL Rewrite，所以 `SOURCES` 保持 Loon 的插件顺序，转换的 QX 规则保持 QX 原顺序。
 
-多个模块之间谁先执行，Surge 文档没有说明，所以 Loon 里「专用插件排在 blackmatrix7 合集之前」的先后在 Surge 上没有保证。2026-10-05 的核对结果：
+多个模块之间谁先执行，Surge 文档没有说明，所以 Loon 里「专用插件排在 blackmatrix7 合集之前」的先后在 Surge 上并无保证。以下是 2026-10-05 的重叠核对记录：
 
-- 按主机名看，不同模块在只执行第一条匹配的段（Script、Map Local、URL Rewrite、Header Rewrite）里没有冲突（amdc 脚本存在重叠，见下）。共享的 MitM 主机名上，blackmatrix7 通用去广告只有 URL Rewrite；它和高德、微博的 URL Rewrite 同时命中时都是 reject（高德广告图 `optimus-ads…/uploadimg/*.gif` 由通用去广告在请求阶段先拒绝，高德模块返回空图的 Map Local 不再执行，两者都不显示广告图），`google.cn` 的跳转在神机重定向和安全重定向里写法相同。共享清单固定在 `tests/test_surge_config.py` 的 `SHARED_MITM`，来源更新后清单变化，测试会失败，要重新核对。
-- **例外**：通用去广告里有一批不限主机的 reject 模式，如 `(?i)\badvertising`、`(?i)\badvertisement`、`(?i)\bsplash_screen`、`(?i)\b\/ad\/`，以及按 IP 地址主机写的模式。被解密的请求或纯 HTTP 请求，URL 里带这些词时，会同时命中通用去广告和别的模块的跳转，结果由模块顺序决定。已知的情况：DuckDuckGo 搜索词含 advertising 等词时，Safari 超级搜索的跳转（被拒绝时搜索失败）；知乎外链 `link.zhihu.com/?target=` 的目标地址含 `/ad/` 时；`google.cn`、纯 HTTP 站点的路径带这些词时，与神机重定向 / 安全重定向的跳转。只涉及带这些词的请求，接受这个差异；`SHARED_MITM` 查不出这类重叠。
-- Rule 段：B 站的 `DEST-PORT` 拒绝和知乎的 `USER-AGENT,"AVOS*"` 拒绝不限主机，理论上可以与微博的 DIRECT 域名规则同时命中，实际不会出现。
-- 纯 HTTP 的 `/amdc/mobileDispatch` 由「阿里系 amdc」处理（2026-10-06 起，高德模块不再带 amdc）。闲鱼去广告、大麦去广告在批次 3b 替换前仍各带墨鱼的同一个 `amdc.js`，与新脚本用同一 UA 清单，但响应内容不同，不能据此认定回退效果相同，也不能依赖跨模块顺序。受控试验使用仅删除旧 amdc 行的设备本地副本，确认只有新脚本处理；批次 3b 替换后只剩「阿里系 amdc」一处。
-- 2026-10-05 新增的 8 个 fmz200 模块（微信公众号到中国移动）都与通用去广告共享 MitM 主机名（见 `SHARED_MITM`）。通用去广告在这些主机上只有 URL Rewrite；与新模块的 URL Rewrite 同时命中时两边都是 reject，并且它在请求阶段先执行，会先于新模块的 Map Local 拒绝一部分请求。已确认的例子：虎扑 `search/hotkey`、`interfaceAd/getOther`、`hoopchina` 帖子图；美团 `linglong` 素材、外卖 `startpicture`；猫眼 `adAdmin` 图；豆瓣 `common_ads`；乐刻广告接口；微信 `cps_product_info`；中国移动的广告列表。这不是完整清单，最终命中以请求记录为准。依赖：美团外卖开屏（`wmapi.meituan.com`）只由通用去广告解密；豆瓣的横幅（`frodo.douban.com`）和图片广告（`img*.doubanio.com`）两条 HTTPS 规则没有任何模块解密，本次不覆盖。
-- 2026-10-05 新增的网易邮箱大师、大麦、航旅纵横与通用去广告共享 MitM 主机名，但通用去广告在这些主机上只有 URL Rewrite，新模块用的是 Script、Map Local 和 Body Rewrite，不在同一段。通用去广告的拒绝在请求阶段先执行，所以航旅纵横的 `startup` 接口、网易邮箱的 `/mmad/`、大麦的弹窗接口仍由它拒绝，新模块对这几处不起作用。
-- 通用去广告还带 `[General] force-http-engine-hosts`（其中有 `weibointl.api.weibo.cn`）。只启用微博去广告、不启用通用去广告时没有这一项，对微博国际版有没有影响未核实。
+- **按主机名的首条命中段（Script / Map Local / URL Rewrite / Header Rewrite）**：整体无冲突（amdc 除外，见下）。共享 MitM 主机名上，bm7 通用去广告只有 URL Rewrite：与高德、微博同时命中时两边都是 reject（如高德广告图 `optimus-ads…/uploadimg/*.gif` 由通用去广告在请求阶段先拦，高德 Map Local 不再执行，结果一致）；`google.cn` 跳转在神机重定向与安全重定向里写法相同。共享清单锁定在 `tests/test_surge_config.py` 的 `SHARED_MITM`，来源更新导致清单变化时测试会失败，需重新核对。
+- **不限主机的 reject 例外**：通用去广告含一批不限主机的 reject 模式（如 `(?i)\badvertising`、`(?i)\badvertisement`、`(?i)\bsplash_screen`、`(?i)\b\/ad\/` 以及按 IP 写的模式）。解密请求或纯 HTTP 请求的 URL 一旦带这些词，会同时命中通用去广告和其他模块的跳转，结果取决于模块顺序——例如 DuckDuckGo 搜索词含 `advertising` 等词时影响 Safari 超级搜索的跳转（被拒绝时搜索失败）、`link.zhihu.com/?target=` 含 `/ad/`、以及 `google.cn` 或纯 HTTP 路径带这类词时与重定向模块冲突。此差异仅影响含特定词的请求，已接受；`SHARED_MITM` 查不出这类重叠。
+- **Rule 段与 amdc**：B 站 `DEST-PORT` 拒绝与知乎 `USER-AGENT,"AVOS*"` 拒绝不限主机，理论上可与微博 DIRECT 域名规则重叠，实际不会触发。纯 HTTP 的 `/amdc/mobileDispatch` 由「阿里系 amdc」独立接管（2026-10-06 起高德模块不再带 amdc）；闲鱼、大麦在批次 3b 替换前曾各带墨鱼 `amdc.js`（与新脚本用同一 UA 清单但响应内容不同，不能据此认定回退效果一致，也不能依赖跨模块顺序；受控试验用仅删旧 amdc 行的本地副本确认只由新脚本处理），替换后只剩「阿里系 amdc」一处。
+- **8 个 fmz200 模块与通用去广告的重叠**：2026-10-05 新增的 8 个模块（微信公众号至中国移动）均与通用去广告共享 MitM 主机名（见 `SHARED_MITM`）；通用去广告在这些主机上只有 URL Rewrite，与新模块的 URL Rewrite 同时命中时两边均为 `reject`，且在请求阶段先执行，会先于部分 Map Local 拒绝（如虎扑 `search/hotkey`、`interfaceAd/getOther`、`hoopchina` 帖子图；美团 `linglong` 素材、外卖 `startpicture`；猫眼 `adAdmin` 图；豆瓣 `common_ads`；乐刻广告接口；微信 `cps_product_info`；中国移动广告列表；最终以请求记录为准）。依赖与缺口：美团外卖开屏（`wmapi.meituan.com`）只由通用去广告解密；豆瓣横幅（`frodo.douban.com`）和图片广告（`img*.doubanio.com`）两条 HTTPS 规则目前无模块解密，不在覆盖范围内。
+- **网易邮箱 / 大麦 / 航旅与微博国际版**：三者与通用去广告共享 MitM 主机名但分属不同段（Script / Map Local / Body Rewrite），由于通用去广告的 URL Rewrite 在请求阶段先执行，航旅 `startup`、网易邮箱 `/mmad/`、大麦弹窗接口仍由通用去广告拒绝。此外通用去广告带有 `[General] force-http-engine-hosts`（含 `weibointl.api.weibo.cn`），只开微博不开通用去广告时少了这一项，对微博国际版的影响未核实。
 
 在「模块 → 安装新模块」中填写以下 URL（复制时注意不要带上空格）：
 
@@ -117,9 +116,15 @@ Loon 上高德、知乎用的是 Kelee 的插件（小红书 2026-10-05 起、�
 | 豆瓣 App 去广告 | `https://raw.githubusercontent.com/wenbingkun/proxy-config/main/surge/modules/rewrite/douban-app.sgmodule` | 按需启用 |
 | 中国移动去广告 | `https://raw.githubusercontent.com/wenbingkun/proxy-config/main/surge/modules/rewrite/chinamobile.sgmodule` | 按需启用 |
 
-家庭模块与阿里系 amdc 不需要 MitM；其余模块按文件中的 hostname 配置解密。默认值以各端模板为准，Surge 启用状态由设备保存；不要按表格位置推断验收或默认开启状态。八个 fmz200 补充在 QX、Loon、Surge 都有对应资源，按需逐项验收。12306 和中国电信的模块在 2026-10-05 真机验收后移除：`ad.12306.cn` 已被三端的 AdRules 拒绝（Surge 在家庭模块里预匹配拒绝），12306 的脚本从未运行；fmz200「中国电信」处理的是天翼云盘等其他电信 App 的主机，中国电信 App 实际访问的 `appgo*.189.cn` 一条都不匹配。不用的 App 可以不装，或在模块列表里关掉。
+家庭模块与阿里系 amdc 不需要 MitM，其余模块按各自 hostname 解密。各端默认值以模板为准，Surge 启用状态仅存在本机，别按上表顺序推测验收或开启状态；不用的 App 可以不装，或在模块列表里关掉。
 
-**模块顺序**：「在家直连 + 拦截」要排在所有含 REJECT 规则的模块**之后**，目前是哔哩哔哩增强、小红书去广告、高德地图去广告（2026-10-06 起）、知乎去广告、微博去广告、闲鱼去广告，以及 2026-10-05 新增的虎扑、米家、豆瓣 App、中国移动（它们的模块说明里都写了这一点）。启用新模块、调整顺序或重载配置后都要复核；无法排到家庭模块之前时，关闭这个新模块，保持家庭切换与拦截不变。UDP 没有预匹配阶段，只按主规则顺序匹配；如果家庭模块排在前面，家里发往 B 站 P2P 端口的 UDP 会先命中 SUBNET 而直连。在家播放 B 站视频，到请求记录里筛选目标端口 4480 / 4483 / 8082 / 9102，应全部为 REJECT；出现 DIRECT 就调整模块顺序。也可以用 `python3 scripts/netdiag.py get surge /v1/rules` 查看实际生效的规则顺序：上述模块的规则应排在 `SUBNET,SSID:` 之前。
+2026-10-05 真机验收后移除了 12306 和中国电信两个模块：`ad.12306.cn` 已被三端 AdRules 拦截（Surge 在家庭模块预匹配拒绝），12306 脚本从未跑起来；fmz200「中国电信」匹配的是天翼云盘等主机，中国电信 App 实际访问的 `appgo*.189.cn` 一条都没中。其余八个 fmz200 补充在 QX、Loon、Surge 均有对应资源，按需逐项验收即可。
+
+**模块顺序**：
+
+- **规则**：「在家直连 + 拦截」必须排在**所有含 REJECT 规则的模块之后**——目前包括哔哩哔哩增强、小红书去广告、高德地图去广告（2026-10-06 起）、知乎去广告、微博去广告、闲鱼去广告，以及 2026-10-05 新增的虎扑、米家、豆瓣 App、中国移动（模块简介里均已注明）。每次启用新模块、调顺序或重载配置后都要复查；如果排不到家庭模块前面，宁可先关掉新模块，也别破坏家庭切换与拦截。
+- **原因**：UDP 没有预匹配阶段，只按主规则顺序走；家庭模块一旦排在前面，家里发往 B 站 P2P 端口的 UDP 就会先命中 `SUBNET` 直接放行。
+- **验证方法**：在家播一个 B 站视频，在请求记录里筛目标端口 `4480` / `4483` / `8082` / `9102`，应全为 `REJECT`（若出现 `DIRECT` 就调顺序）；也可用 `python3 scripts/netdiag.py get surge /v1/rules` 核对上述模块规则是否都排在 `SUBNET,SSID:` 之前。
 
 ## 家庭 / 外出
 
@@ -165,7 +170,11 @@ if grep -n 'wenbingkun/proxy-config/main/' "$T"/*; then echo "unpinned repo URL"
 find "$T" -type f -exec chmod 600 {} +
 ```
 
-把三个文件复制到 iCloud Drive/Surge，`surge/modules/rewrite/` 下要用的模块也原样复制过去作为本地模块（需检查其仓库链接；新增或修改的资源同样固定到已推送的完整提交 SHA）；`.sgmodule` 放在配置目录里，就会作为本地模块出现。试验副本存为 `proxy-config.dconf`（分离配置段文件，不会出现在配置列表里），`bootstrap.conf` 的 4 处 `#!include proxy-config.conf` 改为 `proxy-config.dconf`。合并后改回按 URL 安装 `proxy-config.conf` 和模块（两个家庭模块与要用的拆分模块），把 include 改回，并删除本地副本。
+随后按三步在设备上试验：
+
+1. 把生成的三个文件复制到 `iCloud Drive/Surge`；`surge/modules/rewrite/` 下要试用的模块也原样复制进去作为本地模块（先核对里面的仓库链接，新增或修改的资源同样固定到已推送的完整提交 SHA；`.sgmodule` 放进目录就会自动显示为本地模块）。
+2. 试验主段存为 `proxy-config.dconf`（分离配置段不会出现在配置列表里），把 `bootstrap.conf` 里 4 处 `#!include proxy-config.conf` 临时改成 `proxy-config.dconf`。
+3. 合并到 `main` 后，切回按 URL 安装 `proxy-config.conf` 与各模块（两个家庭模块 + 所需拆分模块），把 `#!include` 改回原状并删掉本地副本。
 
 ## 回滚
 

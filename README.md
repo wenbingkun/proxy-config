@@ -1,6 +1,6 @@
 # Proxy Config
 
-自用代理配置仓库：一份共享规则源，生成 **Quantumult X**、**Loon**、**Surge**、**Mihomo**（Clash Verge Rev / ShellCrash）四条线的客户端文件。仓库只放可公开的配置逻辑，订阅、MitM 证书等私密信息只留在设备本地。
+这是一个自用的公开代理配置仓库：维护一份共享规则源，生成 **Quantumult X**、**Loon**、**Surge**、**Mihomo**（Clash Verge Rev / ShellCrash）四条客户端线的配置文件。仓库里只放可公开的配置逻辑，订阅链接、MitM 证书等私密信息一律留在设备本地。
 
 ## 客户端
 
@@ -39,13 +39,13 @@ python3 scripts/build_rules.py       # 2. 生成四条客户端线的规则文�
 sh scripts/check_all.sh              # 3. 提交前全量检查（任一失败即停）
 ```
 
-改策略组、规则映射或主配置时，还要运行 `python3 scripts/build_router_config.py` 并按同步边界更新设备，详见 [rules/README.md](rules/README.md)。
+如果动到了策略组、规则映射或主配置，还需要再跑一遍 `python3 scripts/build_router_config.py`，并按同步边界更新设备配置，具体见 [rules/README.md](rules/README.md)。
 
-提交与合入遵循 [AGENTS.md](AGENTS.md#工作流程) 的独立审核与 PR 流程（审核通过后再在功能分支提交、开 PR 并经授权合入 `main`），合入后设备按各自刷新周期拉取更新。检查清单只维护在 `scripts/check_all.sh` 中，CI 也调用同一脚本；`tests/test_shellcrash_override.py` 需要 Mihomo 核心与 ShellCrash 覆写脚本，由 CI 运行。
+提交与合入遵循 [AGENTS.md](AGENTS.md#工作流程) 的独立审核与 PR 流程（独立审核通过后再在功能分支提交、开 PR 并经授权合入 `main`），合入后各设备按自己的刷新周期拉取更新。所有检查项都统一收在 `scripts/check_all.sh` 里，CI 也调用同一份脚本；其中 `tests/test_shellcrash_override.py` 依赖 Mihomo 核心和 ShellCrash 覆写脚本，由 CI 负责运行。
 
 ## 安全
 
-以下内容**不得提交**。已知的私密配置路径已加入 `.gitignore`，但忽略规则只按路径匹配、不识别文件内容，提交前仍需检查 diff：
+以下内容**绝不提交**。已知的私密路径都已经加进 `.gitignore`，但它只按路径匹配、不看文件内容，提交前还是记得扫一眼 diff：
 
 - `quantumultx/bootstrap.conf`、`loon/bootstrap.conf`、`surge/bootstrap.conf`（及 `surge/Airport.conf`、`surge/*.dconf`）：真实订阅、MitM、家庭 SSID
 - `*.p12` / `*.pem` / `*.crt` / `*.key`：MitM 私钥与证书
