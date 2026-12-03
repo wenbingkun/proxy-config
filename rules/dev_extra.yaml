@@ -1,7 +1,6 @@
 domain_suffix:
   - npmjs.com
   - pypi.org
-  - python.org
   - brew.sh
   - ubuntu.com
   - canonical.com
@@ -32,3 +31,7 @@ domain_suffix:
   - railway.app
   - t3.codes
   - t3coderelay.com
+  - nodeseek.com
+  - nodeimage.com
+  - idcflare.com
+  - termius.com

@@ -82,6 +82,7 @@ dns:
       - +.facebook.com
       - +.youtube.com
       - +.twitter.com
+      - +.x.com
       - +.github.com
   respect-rules: true
 
@@ -192,7 +193,7 @@ proxy-groups:
     proxies: [DIRECT, 🇭🇰 香港节点, 🇨🇳 台湾节点, 🇸🇬 狮城节点, 🚀 手动切换, ♻️ 自动选择]
   - name: 🌐 社交平台
     type: select
-    proxies: [🇸🇬 狮城节点, 🇺🇸 美国节点, 🇭🇰 香港节点, 🇯🇵 日本节点, 🇪🇺 欧洲节点, 🌎 美洲节点, 🌏 东南亚节点, 🌐 故障转移]
+    proxies: [🇺🇸 美国节点, 🇸🇬 狮城节点, 🇭🇰 香港节点, 🇯🇵 日本节点, 🇪🇺 欧洲节点, 🌎 美洲节点, 🌏 东南亚节点, 🌐 故障转移]
   - name: 🤖 人工智能
     type: select
     proxies: [🇺🇸 美国节点, 🇯🇵 日本节点, 🇸🇬 狮城节点, 🇪🇺 欧洲节点, 🌐 故障转移]
@@ -321,6 +322,7 @@ rule-providers:
   HBO: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/HBO/HBO.yaml", path: ./cache/rulesets/HBO.yaml}
   Hulu: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Hulu/Hulu.yaml", path: ./cache/rulesets/Hulu.yaml}
   Crunchyroll: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/crunchyroll.yaml", path: ./cache/rulesets/Crunchyroll.yaml}
+  MediaExtra: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/media_extra.yaml", path: ./cache/rulesets/MediaExtra.yaml}
   DAZN: {type: http, behavior: domain, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/dazn.yaml", path: ./cache/rulesets/DAZN_Domain.yaml}
   Apple: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Apple/Apple_Classical.yaml", path: ./cache/rulesets/Apple.yaml}
   AppleExtra: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/apple_extra.yaml", path: ./cache/rulesets/AppleExtra.yaml}
@@ -411,6 +413,7 @@ rules:
   - RULE-SET,HBO,🎬 流媒体,no-resolve
   - RULE-SET,Hulu,🎬 流媒体,no-resolve
   - RULE-SET,Crunchyroll,🎬 流媒体,no-resolve
+  - RULE-SET,MediaExtra,🎬 流媒体,no-resolve
   - RULE-SET,DAZN,🎬 流媒体,no-resolve
   - RULE-SET,Apple,🍎 苹果服务,no-resolve
   - RULE-SET,AppleExtra,🍎 苹果服务,no-resolve

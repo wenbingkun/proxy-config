@@ -18,3 +18,7 @@ DOMAIN-SUFFIX,misskey.cloud
 DOMAIN-SUFFIX,imgur.com
 DOMAIN-SUFFIX,imgur.io
 DOMAIN-SUFFIX,imgurinc.com
+DOMAIN-SUFFIX,substack.com
+DOMAIN-SUFFIX,substackcdn.com
+DOMAIN-SUFFIX,folo.is
+DOMAIN-SUFFIX,follow.is

@@ -69,7 +69,7 @@ def test_empty_range_falls_back_to_plain_get() -> None:
 def test_surge_reject_overlap_warns_but_bad_input_fails() -> None:
     """Overlaps with repo rules only warn; an unparsable REJECT list must fail the check."""
     bodies = {
-        "conflict": b"DOMAIN-SUFFIX,ads.coingecko.com\nDOMAIN-SUFFIX,noconflict.invalid\n",
+        "conflict": b"DOMAIN-SUFFIX,ads.bybit.com\nDOMAIN-SUFFIX,noconflict.invalid\n",
         "bad": b"IP-CIDR,not-a-cidr\n",
         "badand": b"AND,((DOMAIN,example.com)\n",
         "bank": b"DOMAIN-SUFFIX,metrics.citi.com\n",
@@ -83,7 +83,7 @@ def test_surge_reject_overlap_warns_but_bad_input_fails() -> None:
         check.read_response, check.surge_reject_urls = original_read, original_urls
     assert len(failures) == 2, failures
     assert any("not-a-cidr" in f for f in failures) and any("unbalanced" in f for f in failures), failures
-    assert any("ads.coingecko.com" in w and "excluded" not in w for w in warnings), warnings
+    assert any("ads.bybit.com" in w and "excluded" not in w for w in warnings), warnings
     assert any("metrics.citi.com" in w and "[excluded by reject_allow.list]" in w for w in warnings), warnings
     assert not any("noconflict.invalid" in w for w in warnings), warnings
     assert cdn_warnings == [], cdn_warnings

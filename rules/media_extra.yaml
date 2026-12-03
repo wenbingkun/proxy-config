@@ -1,0 +1,4 @@
+# Streaming metadata/artwork providers needed by Infuse on mobile (where ProxyLite is absent).
+domain_suffix:
+  - themoviedb.org
+  - tmdb.org

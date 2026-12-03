@@ -3,11 +3,12 @@ domain_suffix:
   - saxobank.com
   - home.saxo
 
-  # Interactive Brokers web gateways (ndcdyn/gdcdyn/cdcdyn). Mainland DNS, including
-  # encrypted domestic resolvers, returns poisoned answers for this domain (2026-10);
-  # the servers themselves are reachable once resolved remotely. Other IBKR domains
-  # stay direct in hk_banks.yaml.
+  # Interactive Brokers web gateways (ndcdyn/gdcdyn/cdcdyn) and HK portal (.com.hk).
+  # Mainland DNS returns poisoned answers for both (interactivebrokers.com 2026-10;
+  # www.interactivebrokers.com.hk -> 31.13.95.38 & 5s direct timeout 2026-12-03).
+  # Other IBKR domains (interactivebrokers.hk, ibkr.com.hk, api.ibkr.com) stay direct in hk_banks.yaml.
   - interactivebrokers.com
+  - interactivebrokers.com.hk
 
   # Webull (overseas servers; no user-confirmed mainland reachability)
   - webull.com

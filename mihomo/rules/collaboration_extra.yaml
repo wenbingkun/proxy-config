@@ -12,3 +12,4 @@ payload:
   - DOMAIN-SUFFIX,loom.com
   - DOMAIN-SUFFIX,calendly.com
   - DOMAIN-SUFFIX,box.com
+  - DOMAIN-SUFFIX,mail.com

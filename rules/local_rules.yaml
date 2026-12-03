@@ -59,6 +59,11 @@ rule_sets:
     source: crunchyroll.yaml
     clash_policy: 🎬 流媒体
     qx_policy: 🎬 流媒体
+  - id: media_extra
+    title: 流媒体补充规则
+    source: media_extra.yaml
+    clash_policy: 🎬 流媒体
+    qx_policy: 🎬 流媒体
   - id: dev_extra
     title: 开发服务补充规则
     source: dev_extra.yaml

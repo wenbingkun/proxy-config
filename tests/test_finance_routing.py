@@ -37,6 +37,8 @@ HK_CASES = (
     "redhotoffers.hsbc.com.hk",
     "www.redhotoffers.hsbc.com.hk",
     "interactivebrokers.com",
+    "interactivebrokers.com.hk",
+    "www.interactivebrokers.com.hk",
 )
 CRYPTO_CASES = (
     "safepal.com",
@@ -74,6 +76,18 @@ CRYPTO_CASES = (
     "static.sumsub.com",
     "in.sumsub.com",
     "bybit.ada.support",
+    "api.hyperliquid.xyz",
+    "api.mexc.co",
+    "api.bitget.com",
+    "pulse.walletconnect.com",
+    "rpc.walletconnect.org",
+    "api.web3modal.org",
+    "reown.com",
+    "icons.llama.fi",
+    "fiat24.com",
+    "api.trongrid.io",
+    "arb-mainnet.g.alchemy.com",
+    "widgets.coinmarketcap.com",
 )
 EXACT_CONTROLS = (
     "sub.hsbc.edge.sdk.awswaf.com",
@@ -84,6 +98,11 @@ EXACT_CONTROLS = (
 CRYPTO_EXACT_CONTROLS = (
     "sub.bybit.ada.support",
     "other.ada.support",
+    "sub.api.trongrid.io",
+    "other.trongrid.io",
+    "eth-mainnet.g.alchemy.com",
+    "other.alchemy.com",
+    "sub.widgets.coinmarketcap.com",
 )
 SPOOF_CONTROLS = (
     "evil-wise.com",
@@ -100,11 +119,13 @@ SPOOF_CONTROLS = (
     "evil-ng-dex.com",
     "evil-wsot2022.com",
     "evil-sumsub.com",
+    "evil-interactivebrokers.com.hk",
 )
 # Deliberately broad overlaps expose a moved/missing local rule-set reference.
 OVERLAPS = {
     "Amazon": ["DOMAIN-SUFFIX,awswaf.com"],
     "Microsoft": ["DOMAIN-SUFFIX,azureedge.net"],
+    "AdRules": ["DOMAIN-SUFFIX,widgets.coinmarketcap.com"],
     "Crypto": ["DOMAIN-SUFFIX,tradingview.com"],
     "ProxyLite": [
         "DOMAIN-SUFFIX,wise.com",
@@ -130,6 +151,7 @@ EXPECTED_REJECT_ALLOW = {
     "DOMAIN,hsbc.edge.sdk.awswaf.com",
     "DOMAIN,cdnhsbcrhostorage.azureedge.net",
     "DOMAIN-SUFFIX,redhotoffers.hsbc.com.hk",
+    "DOMAIN-SUFFIX,interactivebrokers.com.hk",
 }
 
 
@@ -163,6 +185,8 @@ def repo_or_overlap(url: str, client: str) -> list[str]:
     local = re.search(rf"/{client}/rules/([a-z_]+\.list)$", url)
     if local:
         return read_rules(ROOT / client / "rules" / local[1])
+    if "Cats-Team/AdRules" in url:
+        return OVERLAPS.get("AdRules", [])
     service = re.search(r"/rule/(?:Loon|Surge|QuantumultX)/([^/]+)/", url)
     return OVERLAPS.get(service[1], []) if service else []
 
