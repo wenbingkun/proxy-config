@@ -86,8 +86,8 @@ proxy-groups:
 - name: 🌐 社交平台
   type: select
   proxies:
-  - 🇸🇬 狮城节点
   - 🇺🇸 美国节点
+  - 🇸🇬 狮城节点
   - 🇭🇰 香港节点
   - 🇯🇵 日本节点
   - 🇪🇺 欧洲节点
@@ -616,6 +616,13 @@ rule-providers:
     interval: 86400
     url: https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/crunchyroll.yaml
     path: ./cache/rulesets/Crunchyroll.yaml
+  MediaExtra:
+    type: http
+    behavior: classical
+    format: yaml
+    interval: 86400
+    url: https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/media_extra.yaml
+    path: ./cache/rulesets/MediaExtra.yaml
   DAZN:
     type: http
     behavior: domain
@@ -918,6 +925,7 @@ rules:
 - RULE-SET,HBO,🎬 流媒体,no-resolve
 - RULE-SET,Hulu,🎬 流媒体,no-resolve
 - RULE-SET,Crunchyroll,🎬 流媒体,no-resolve
+- RULE-SET,MediaExtra,🎬 流媒体,no-resolve
 - RULE-SET,DAZN,🎬 流媒体,no-resolve
 - RULE-SET,Apple,🍎 苹果服务,no-resolve
 - RULE-SET,AppleExtra,🍎 苹果服务,no-resolve

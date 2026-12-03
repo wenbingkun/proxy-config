@@ -1,6 +1,5 @@
 domain_suffix:
   - anthropic.com
-  - claude.ai
   - claude.com
   - claudeusercontent.com
   - clau.de
@@ -32,8 +31,9 @@ domain_suffix:
   - civitai.com
   - lmarena.ai
   - kimi.ai
-  - moonshot.cn
-  - doubao.com
+  - moonshot.ai
+  - minimax.io
+  - qwen.ai
   - suno.com
   - coze.com
   - perplexity.ai
@@ -72,6 +72,23 @@ domain_suffix:
   - githubcopilot.com
   - grokusercontent.com
   - grokipedia.com
+  - grok-sandbox.com
+  - groktpcontent.com
+  - grokbot.com
+  - chat.com
+  - chatgpt.site
+  - crixet.com
+  - openai.fm
+  - ant.dev
+  - anthropic.team
+  - antspace.dev
+  - claude.dev
+  - claude.site
+  - claude.new
+  - claudeacademy.com
+  - claudepages.dev
+  - claudestudio.com
+  - gemma.ai
   - perplexity.com
   - pplx.ai
   - poecdn.net
@@ -81,6 +98,93 @@ domain_suffix:
   - codeiumdata.com
   - windsurf.build
   - devin.ai
+  - cognition.ai
+  - cognition.com
+  - deepwiki.com
+  - augmentcode.com
+  - factory.ai
+  - ampcode.com
+  - kiro.dev
+  - trae.ai
+  - v0.dev
+  - v0.app
+  - lovable.dev
+  - bolt.new
+  - cline.bot
+  - opencode.ai
+  - kilocode.ai
+  - kilo.ai
+  - coderabbit.ai
+  - qodo.ai
+  - tabnine.com
+  - e2b.dev
+  - smithery.ai
+  - together.xyz
+  - replicate.delivery
+  - hf.co
+  - arena.ai
+  - artificialanalysis.ai
+  - fireworks.ai
+  - cerebras.ai
+  - deepinfra.com
+  - fal.ai
+  - fal.media
+  - baseten.co
+  - sambanova.ai
+  - hyperbolic.xyz
+  - hyperbolic.ai
+  - chutes.ai
+  - novita.ai
+  - ai21.com
+  - pi.ai
+  - inflection.ai
+  - allenai.org
+  - inceptionlabs.ai
+  - thinkingmachines.ai
+  - bfl.ai
+  - bfl.ml
+  - blackforestlabs.ai
+  - ideogram.ai
+  - recraft.ai
+  - leonardo.ai
+  - krea.ai
+  - lumalabs.ai
+  - pika.art
+  - kling.ai
+  - hailuoai.video
+  - higgsfield.ai
+  - hedra.com
+  - heygen.com
+  - synthesia.io
+  - udio.com
+  - suno.ai
+  - elevenlabs.com
+  - fish.audio
+  - cartesia.ai
+  - deepgram.com
+  - assemblyai.com
+  - meshy.ai
+  - tripo3d.ai
+  - manus.im
+  - genspark.ai
+  - felo.ai
+  - exa.ai
+  - tavily.com
+  - firecrawl.dev
+  - you.com
+  - t3.chat
+  - duck.ai
+  - diabrowser.com
+  - gamma.app
+  - napkin.ai
+  - granola.ai
+  - dify.ai
+  - characterai.io
+  - novelai.net
+  - janitorai.com
+  - chub.ai
+  - ciciai.com
+  - dola.com
 
 # Shared clouds/CDNs stay outside AI; only these dedicated hosts are routed here.
 domain:
@@ -90,6 +194,9 @@ domain:
   - geminiweb-pa.clients6.google.com
   - alkalicore-pa.clients6.google.com
   - webchannel-alkalimakersuite-pa.clients6.google.com
+  - aisandbox-pa.googleapis.com
+  - aida.googleapis.com
+  - labstailwind.pa.googleapis.com
   - appsgenaiserver-pa.clients.google.com
   - appsgenaiserver-pa.clients6.google.com
   - appsgenaiserver-pa.googleapis.com
@@ -124,6 +231,11 @@ domain:
   - anysphere-binaries.s3.us-east-1.amazonaws.com
   - accounts.spacexsi.com
   - accounts.spacex.ai
+  - grok.me
+  - api-singapore.klingai.com
+  - chat.z.ai
+  - api.z.ai
+  - dashscope-intl.aliyuncs.com
 
 domain_keyword:
   - antigravity
