@@ -122,6 +122,8 @@ def validate_references(
                 f"proxy group {name!r} references missing proxies or groups: "
                 + ", ".join(missing_targets)
             )
+        if not use and not targets:
+            raise ValueError(f"proxy group {name!r} has neither 'use' nor 'proxies'")
 
     rule_provider_names = set(rule_providers)
     known_policies = group_names | builtin_targets
@@ -158,10 +160,69 @@ def keep_proxy_providers(config: dict[str, object], provider_names: set[str]) ->
         if name not in provider_names:
             providers.pop(name)
 
+    groups = config.get("proxy-groups")
+    if isinstance(groups, list):
+        dropped_groups: set[str] = set()
+        kept_groups: list[object] = []
+        for group in groups:
+            if isinstance(group, dict):
+                group_name = group.get("name")
+                if "use" in group:
+                    original_use = group["use"]
+                    if not isinstance(original_use, list) or not all(
+                        isinstance(item, str) for item in original_use
+                    ):
+                        raise ValueError(
+                            f"proxy group {group_name!r} field 'use' must be a list of strings"
+                        )
+                    filtered_use = [name for name in original_use if name in provider_names]
+                    if original_use and not filtered_use:
+                        if group.get("hidden") is True and isinstance(group_name, str):
+                            dropped_groups.add(group_name)
+                            continue
+                        raise ValueError(
+                            f"proxy group {group_name!r} lost all providers after filtering"
+                        )
+                    group["use"] = filtered_use
+                if "proxies" in group:
+                    original_proxies = group["proxies"]
+                    if not isinstance(original_proxies, list) or not all(
+                        isinstance(item, str) for item in original_proxies
+                    ):
+                        raise ValueError(
+                            f"proxy group {group_name!r} field 'proxies' must be a list of strings"
+                        )
+            kept_groups.append(group)
+
+        while dropped_groups:
+            newly_dropped: set[str] = set()
+            next_groups: list[object] = []
+            for group in kept_groups:
+                if isinstance(group, dict) and "proxies" in group:
+                    original_proxies = group["proxies"]
+                    filtered_proxies = [
+                        target for target in original_proxies if target not in dropped_groups
+                    ]
+                    if original_proxies and not filtered_proxies and not group.get("use"):
+                        if group.get("hidden") is True and isinstance(group.get("name"), str):
+                            newly_dropped.add(group["name"])
+                            continue
+                        raise ValueError(
+                            f"proxy group {group.get('name')!r} has no remaining targets after pruning"
+                        )
+                    group["proxies"] = filtered_proxies
+                next_groups.append(group)
+            kept_groups = next_groups
+            dropped_groups = newly_dropped
+
+        config["proxy-groups"] = kept_groups
+
     def prune_uses(value: object) -> None:
         if isinstance(value, dict):
             use = value.get("use")
             if isinstance(use, list):
+                if not all(isinstance(item, str) for item in use):
+                    raise ValueError("field 'use' must be a list of strings")
                 value["use"] = [name for name in use if name in provider_names]
             for child in value.values():
                 prune_uses(child)

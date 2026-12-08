@@ -11,6 +11,7 @@ import signal
 import stat
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -75,6 +76,7 @@ def write_env(
     template_sha256: str | None = None,
     startup_wait: str = "0",
     provider_wait: str = "0",
+    reconcile_wait: str = "0",
     tmp_root: Path | None = None,
 ) -> None:
     values = {
@@ -84,6 +86,7 @@ def write_env(
         "SUB_URL_2": provider_url_2,
         "SHELLCRASH_STARTUP_WAIT": startup_wait,
         "SHELLCRASH_PROVIDER_WAIT": provider_wait,
+        "SHELLCRASH_RECONCILE_WAIT": reconcile_wait,
     }
     if skip_process_check is not None:
         values["SHELLCRASH_SKIP_PROCESS_CHECK"] = skip_process_check
@@ -175,6 +178,10 @@ output=''
 url=''
 connect_timeout=''
 max_time=''
+method='GET'
+config_file=''
+noproxy=''
+first_arg=${1:-}
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -o)
@@ -187,6 +194,18 @@ while [ "$#" -gt 0 ]; do
             ;;
         --max-time)
             max_time=$2
+            shift 2
+            ;;
+        --noproxy)
+            noproxy=$2
+            shift 2
+            ;;
+        -X)
+            method=$2
+            shift 2
+            ;;
+        -K)
+            config_file=$2
             shift 2
             ;;
         -*)
@@ -209,6 +228,38 @@ for limit in "$connect_timeout" "$max_time"; do
         exit 97
     fi
 done
+case "$url" in
+    http://127.0.0.1:*/proxies/*)
+        auth_line=''
+        if [ -n "$config_file" ] && [ -r "$config_file" ]; then
+            auth_line=$(cat "$config_file")
+        fi
+        printf 'first=%s noproxy=%s ct=%s mt=%s %s %s %s\\n' "$first_arg" "$noproxy" "$connect_timeout" "$max_time" "$method" "$url" "$auth_line" >>"$FAKE_HTTP_ROOT/controller_calls"
+        if [ "$method" = 'GET' ]; then
+            if [ -f "$FAKE_HTTP_ROOT/us_controller_sleep" ]; then
+                sleep "$(cat "$FAKE_HTTP_ROOT/us_controller_sleep")"
+            fi
+            if [ -f "$FAKE_HTTP_ROOT/us_controller_seq" ]; then
+                seq_idx=0
+                if [ -f "$FAKE_HTTP_ROOT/us_controller_seq_idx" ]; then
+                    seq_idx=$(cat "$FAKE_HTTP_ROOT/us_controller_seq_idx")
+                fi
+                seq_idx=$((seq_idx + 1))
+                printf '%s' "$seq_idx" >"$FAKE_HTTP_ROOT/us_controller_seq_idx"
+                step_line=$(sed -n "${seq_idx}p" "$FAKE_HTTP_ROOT/us_controller_seq")
+                if [ "$step_line" = 'FAIL' ]; then
+                    exit 7
+                fi
+                printf '%s' "$step_line" >"$output"
+                exit 0
+            fi
+            cp "$FAKE_HTTP_ROOT/us_controller_state.json" "$output"
+        else
+            : >"$output"
+        fi
+        exit 0
+        ;;
+esac
 printf '%s %s\\n' "$connect_timeout" "$max_time" >>"$FAKE_HTTP_ROOT/curl_limits"
 name=${url%%\\?*}
 name=${name##*/}
@@ -947,6 +998,131 @@ exec /bin/mv "$@"
             assert "不能包含空白字符" in output, (bad_kwargs, output)
             assert "evil.test" not in output, output
             assert config_path.read_bytes() == previous_config
+
+        # Post-start reconciliation for 🇺🇸 美国节点 fallback using BOTH real generated router templates
+        # (column-0 YAML list indentation): clear stale cached 'fixed' selection with -q --noproxy '*',
+        # preserve valid manual pins (including spaced JSON), and fail-safe (no DELETE) on malformed/non-Fallback JSON.
+        dual_real = ROOT / "mihomo" / "shellcrash" / "config-router.template.yaml"
+        single_real = ROOT / "mihomo" / "shellcrash" / "config-router-single.template.yaml"
+        shutil.copyfile(dual_real, fixtures_dir / "real-dual.yaml")
+        shutil.copyfile(single_real, fixtures_dir / "real-single.yaml")
+        shellcrash_cfg.write_text("disoverride=0\ndb_port=9999\nsecret='replace-me'\n", encoding="utf-8")
+        controller_calls_path = fixtures_dir / "controller_calls"
+        us_endpoint = "http://127.0.0.1:9999/proxies/%F0%9F%87%BA%F0%9F%87%B8%20%E7%BE%8E%E5%9B%BD%E8%8A%82%E7%82%B9"
+
+        # Case 1a: real dual-sub generated template + stale 'fixed' -> must issue GET and DELETE with -q and --noproxy '*'.
+        (fixtures_dir / "us_controller_state.json").write_text(
+            '{"all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"],"fixed":"[Sub1]🇺🇸 美国 01","now":"🇺🇸 美国 · Sub1自动","type":"Fallback"}',
+            encoding="utf-8",
+        )
+        if controller_calls_path.exists():
+            controller_calls_path.unlink()
+        write_env(env_path, shellcrash_dir, "real-dual.yaml")
+        output = run_deploy(env_path, process_env, should_succeed=True)
+        assert "已自动清理并恢复自动故障转移" in output, output
+        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
+        assert len(calls) == 2, calls
+        assert calls[0].startswith(f"first=-q noproxy=* ct=3 mt=5 GET {us_endpoint} "), calls
+        assert calls[1].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
+        assert 'header = "Authorization: Bearer replace-me"' in calls[1], calls
+
+        # Case 1b: real single-sub generated template + stale 'fixed' -> must also detect fallback and DELETE.
+        (fixtures_dir / "us_controller_state.json").write_text(
+            '{"all":["🇺🇸 美国 · Sub1自动"],"fixed":"[Sub1]🇺🇸 美国 01","now":"🇺🇸 美国 · Sub1自动","type":"Fallback"}',
+            encoding="utf-8",
+        )
+        controller_calls_path.unlink()
+        write_env(env_path, shellcrash_dir, "real-single.yaml", provider_url_2="")
+        output = run_deploy(env_path, process_env, should_succeed=True)
+        assert "已自动清理并恢复自动故障转移" in output, output
+        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
+        assert len(calls) == 2 and calls[1].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
+
+        # Case 2: fail-safe non-DELETE cases (valid pin, spaced valid JSON, \uXXXX/surrogate UTF-8 match,
+        # unescaped control chars TAB/0x01/NUL, invalid UTF-8 bytes 0xFF/truncated, invalid escape \q,
+        # missing value "extra":}, non-Fallback, truncated/empty 'all').
+        no_delete_payloads = (
+            b'{"all":["\xf0\x9f\x87\xba\xf0\x9f\x87\xb8 \xe7\xbe\x8e\xe5\x9b\xbd \xc2\xb7 Sub1\xe8\x87\xaa\xe5\x8a\xa8","\xf0\x9f\x87\xba\xf0\x9f\x87\xb8 \xe7\xbe\x8e\xe5\x9b\xbd \xc2\xb7 Sub2\xe5\x85\x9c\xe5\xba\x95"],"fixed":"\xf0\x9f\x87\xba\xf0\x9f\x87\xb8 \xe7\xbe\x8e\xe5\x9b\xbd \xc2\xb7 Sub2\xe5\x85\x9c\xe5\xba\x95","now":"\xf0\x9f\x87\xba\xf0\x9f\x87\xb8 \xe7\xbe\x8e\xe5\x9b\xbd \xc2\xb7 Sub2\xe5\x85\x9c\xe5\xba\x95","type":"Fallback"}',
+            '{ "type" : "Fallback" , "all" : [ "🇺🇸 美国 · Sub1自动" , "🇺🇸 美国 · Sub2兜底" ] , "fixed" : "🇺🇸 美国 · Sub2兜底" }'.encode("utf-8"),
+            '{"type":"Fallback","all":["\\ud83c\\uddfa\\ud83c\\uddf8 \\u7f8e\\u56fd \\u00b7 Sub2\\u515c\\u5e95"],"fixed":"🇺🇸 美国 · Sub2兜底"}'.encode("utf-8"),
+            b'{"type":"Fallback","all":["a"],"fixed":"b\tc"}',
+            b'{"type":"Fallback","all":["a"],"fixed":"b\x01c"}',
+            b'{"type":"Fallback","all":["a"],"fixed":"b\x00c"}',
+            b'{"type":"Fallback","all":["a"],"fixed":"b\xffc"}',
+            b'{"type":"Fallback","all":["a"],"fixed":"b\xe7\xbec"}',
+            b'{"type":"Fallback","all":["a"],"fixed":"\\q"}',
+            b'{"type":"Fallback","all":["a"],"fixed":"b","extra":}',
+            '{"all":["🇺🇸 美国 · Sub1自动"],"fixed":"[Sub1]🇺🇸 美国 01","type":"Selector"}'.encode("utf-8"),
+            '{"fixed":"[Sub1]🇺🇸 美国 01","type":"Fallback"}'.encode("utf-8"),
+            '{"all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"'.encode("utf-8"),
+            '{"all":[],"fixed":"[Sub1]🇺🇸 美国 01","type":"Fallback"}'.encode("utf-8"),
+        )
+        write_env(env_path, shellcrash_dir, "real-dual.yaml")
+        for payload in no_delete_payloads:
+            (fixtures_dir / "us_controller_state.json").write_bytes(payload)
+            controller_calls_path.unlink()
+            output = run_deploy(env_path, process_env, should_succeed=True)
+            assert "已自动清理" not in output, (payload, output)
+            calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
+            assert len(calls) == 1 and calls[0].startswith(f"first=-q noproxy=* ct=3 mt=5 GET {us_endpoint} "), (payload, calls)
+
+        # Case 3: slow startup / delayed store-selected restoration:
+        #   attempt 1 -> controller refuses connection (exit 7)
+        #   attempt 2 -> Fallback responds with fixed:"" while providers/cache still settling
+        #   attempt 3 -> stale fixed appears -> must immediately issue DELETE!
+        seq_path = fixtures_dir / "us_controller_seq"
+        seq_idx_path = fixtures_dir / "us_controller_seq_idx"
+        seq_path.write_text(
+            "FAIL\n"
+            '{"type":"Fallback","all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"],"fixed":""}\n'
+            '{"type":"Fallback","all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"],"fixed":"[Sub1]🇺🇸 美国 01"}\n',
+            encoding="utf-8",
+        )
+        if seq_idx_path.exists():
+            seq_idx_path.unlink()
+        controller_calls_path.unlink()
+        write_env(env_path, shellcrash_dir, "real-dual.yaml", reconcile_wait="4")
+        output = run_deploy(env_path, process_env, should_succeed=True)
+        assert "已自动清理并恢复自动故障转移" in output, output
+        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
+        assert len(calls) == 4, calls
+        for idx in range(3):
+            assert f"GET {us_endpoint} " in calls[idx] and calls[idx].startswith("first=-q noproxy=* "), calls
+        assert calls[3].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
+        seq_path.unlink()
+        if seq_idx_path.exists():
+            seq_idx_path.unlink()
+
+        # Case 4: wall-clock deadline enforcement — SHELLCRASH_RECONCILE_WAIT=1 with a 1s slow GET
+        # must cap --connect-timeout/--max-time to 1 and stop immediately without sleeping past deadline.
+        (fixtures_dir / "us_controller_state.json").write_text(
+            '{"type":"Fallback","all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"],"fixed":""}',
+            encoding="utf-8",
+        )
+        sleep_path = fixtures_dir / "us_controller_sleep"
+        sleep_path.write_text("1", encoding="utf-8")
+        controller_calls_path.unlink()
+        write_env(env_path, shellcrash_dir, "real-dual.yaml", reconcile_wait="1")
+        t0 = time.monotonic()
+        output = run_deploy(env_path, process_env, should_succeed=True)
+        elapsed = time.monotonic() - t0
+        sleep_path.unlink()
+        assert "已自动清理" not in output, output
+        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
+        assert len(calls) == 1 and calls[0].startswith(f"first=-q noproxy=* ct=1 mt=1 GET {us_endpoint} "), calls
+        assert elapsed < 2.5, f"reconcile loop exceeded wall-clock deadline: {elapsed:.2f}s"
+        # Case 5: leading-zero SHELLCRASH_RECONCILE_WAIT (08/09) must be normalized as decimal, not octal error.
+        (fixtures_dir / "us_controller_state.json").write_text(
+            '{"all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"],"fixed":"[Sub1]🇺🇸 美国 01","type":"Fallback"}',
+            encoding="utf-8",
+        )
+        controller_calls_path.unlink()
+        write_env(env_path, shellcrash_dir, "real-dual.yaml", reconcile_wait="08")
+        output = run_deploy(env_path, process_env, should_succeed=True)
+        assert "已自动清理并恢复自动故障转移" in output, output
+        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
+        assert len(calls) == 2 and calls[1].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
+        shellcrash_cfg.write_text("disoverride=0\n", encoding="utf-8")
 
     print("ShellCrash deployment transaction tests passed")
     return 0
