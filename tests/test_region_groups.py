@@ -75,27 +75,38 @@ NO_REGION_SAMPLES = (
 )
 
 
+US_GROUP = "🇺🇸 美国节点"
+US_SUB1_CHILD = "🇺🇸 美国 · Sub1自动"
+US_SUB2_CHILD = "🇺🇸 美国 · Sub2兜底"
+
+
 def load_clash_filters() -> dict[str, str]:
     data = yaml.safe_load(CLASH_CONFIG.read_text(encoding="utf-8")) or {}
     groups = data.get("proxy-groups", [])
+    by_name = {group["name"]: group for group in groups if isinstance(group, dict) and "name" in group}
     filters = {
-        group["name"]: group["filter"]
-        for group in groups
-        if isinstance(group, dict)
-        and group.get("name") in REGION_GROUPS
-        and isinstance(group.get("filter"), str)
+        name: by_name[name]["filter"]
+        for name in REGION_GROUPS
+        if name != US_GROUP and name in by_name and isinstance(by_name[name].get("filter"), str)
     }
+    if US_SUB1_CHILD in by_name and isinstance(by_name[US_SUB1_CHILD].get("filter"), str):
+        filters[US_GROUP] = by_name[US_SUB1_CHILD]["filter"]
+    if (
+        US_SUB2_CHILD not in by_name
+        or by_name[US_SUB2_CHILD].get("filter") != filters.get(US_GROUP)
+    ):
+        raise AssertionError(f"Clash {US_SUB2_CHILD} filter must match {US_SUB1_CHILD}")
     missing = sorted(set(REGION_GROUPS) - set(filters))
     if missing:
         raise AssertionError(f"Clash missing region filters: {missing}")
 
     group_types = {
-        group["name"]: group.get("type")
-        for group in groups
-        if isinstance(group, dict) and group.get("name") in REGION_GROUPS
+        name: by_name[name].get("type")
+        for name in REGION_GROUPS
+        if name in by_name
     }
     expected_types = {
-        name: "select" if name == "🇺🇸 美国节点" else "url-test"
+        name: "fallback" if name == US_GROUP else "url-test"
         for name in REGION_GROUPS
     }
     if group_types != expected_types:
@@ -105,7 +116,8 @@ def load_clash_filters() -> dict[str, str]:
     return filters
 
 
-QX_BENCHMARK_SUFFIX = ", check-interval=1800, tolerance=50"
+QX_BENCHMARK_SUFFIX = ", check-interval=180, tolerance=80"
+QX_SUB1_PREFIX = ", resource-tag-regex=^Sub$"
 
 
 def load_qx_filters() -> dict[str, str]:
@@ -113,10 +125,23 @@ def load_qx_filters() -> dict[str, str]:
     group_types: dict[str, str] = {}
     for line in QX_CONFIG.read_text(encoding="utf-8").splitlines():
         group_type, separator, rest = line.partition("=")
-        if not separator or ", server-tag-regex=" not in rest:
+        if not separator:
             continue
-        name, rest = rest.split(", server-tag-regex=", 1)
-        if name not in REGION_GROUPS:
+        if ", server-tag-regex=" not in rest:
+            name, _, members_rest = rest.partition(", ")
+            if name == US_GROUP:
+                if not members_rest.startswith(f"{US_SUB1_CHILD}, {US_SUB2_CHILD}, img-url="):
+                    raise AssertionError(
+                        f"QX {US_GROUP} must reference {US_SUB1_CHILD} then {US_SUB2_CHILD}"
+                    )
+                group_types[US_GROUP] = group_type
+            continue
+        name_and_res, rest = rest.split(", server-tag-regex=", 1)
+        if name_and_res.endswith(QX_SUB1_PREFIX):
+            name = name_and_res.removesuffix(QX_SUB1_PREFIX)
+        else:
+            name = name_and_res
+        if name not in REGION_GROUPS and name != US_SUB1_CHILD:
             continue
         regex, separator, _ = rest.rpartition(", img-url=")
         if not separator:
@@ -127,14 +152,21 @@ def load_qx_filters() -> dict[str, str]:
                     f"QX region group {name!r} must end with {QX_BENCHMARK_SUFFIX!r}"
                 )
             regex = regex.removesuffix(QX_BENCHMARK_SUFFIX)
-        group_types[name] = group_type
-        filters[name] = regex
+        if name == US_SUB1_CHILD:
+            if not name_and_res.endswith(QX_SUB1_PREFIX):
+                raise AssertionError(f"QX {US_SUB1_CHILD} must bind Sub via {QX_SUB1_PREFIX!r}")
+            filters[US_GROUP] = regex
+        else:
+            if not name_and_res.endswith(QX_SUB1_PREFIX):
+                raise AssertionError(f"QX region group {name!r} must bind Sub via {QX_SUB1_PREFIX!r}")
+            group_types[name] = group_type
+            filters[name] = regex
     missing = sorted(set(REGION_GROUPS) - set(filters))
     if missing:
         raise AssertionError(f"QX missing region filters: {missing}")
 
     expected_types = {
-        name: "static" if name == "🇺🇸 美国节点" else "url-latency-benchmark"
+        name: "static" if name == US_GROUP else "url-latency-benchmark"
         for name in REGION_GROUPS
     }
     if group_types != expected_types:

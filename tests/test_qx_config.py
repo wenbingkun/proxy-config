@@ -113,10 +113,83 @@ def check(failures: list[str]) -> dict[str, list[str]]:
         failures.append("QX ssid policies differ from the Loon ssid groups (names, order or branches)")
 
     # 5. Rule mode on every network; rewrites and MitM stay on.
-    general = {line.partition("=")[0].strip() for line in sec["general"]}
+    general_map = {
+        line.partition("=")[0].strip(): line.partition("=")[2].strip()
+        for line in sec["general"]
+    }
+    general = set(general_map)
     for key in ("running_mode_trigger", "ssid_suspended_list"):
         if key in general:
             failures.append(f"QX [general] must not set {key}: home routing uses ssid policies")
+    if general_map.get("server_check_url") != "https://www.gstatic.com/generate_204":
+        failures.append("QX [general] server_check_url must be https://www.gstatic.com/generate_204")
+    if general_map.get("server_check_timeout") != "3000":
+        failures.append("QX [general] server_check_timeout must be 3000")
+
+    # 6. Sub2 isolation and two-tier US fallback contract.
+    us_children = ["🇺🇸 美国 · Sub1自动", "🇺🇸 美国 · Sub2兜底"]
+    non_ssid = [(kind, name, members) for kind, name, members in policies if kind != "ssid"]
+    if [name for _, name, _ in non_ssid[-2:]] != us_children:
+        failures.append(
+            f"QX US fallback child groups {us_children} must sit immediately before ssid wrappers"
+        )
+    us_entry = next((p for p in non_ssid if p[1] == "🇺🇸 美国节点"), None)
+    if us_entry != ("static", "🇺🇸 美国节点", us_children):
+        failures.append(f"QX 🇺🇸 美国节点 must be static over {us_children}, got {us_entry}")
+    for line in sec["policy"]:
+        kind, _, rest = line.partition("=")
+        if kind == "ssid" or "server-tag-regex=" not in rest:
+            continue
+        parts = [p.strip() for p in rest.split(", ")]
+        name = parts[0]
+        opts = {p.split("=", 1)[0]: p.split("=", 1)[1] for p in parts[1:] if "=" in p}
+        want_res = "^Sub2$" if name == "🇺🇸 美国 · Sub2兜底" else "^Sub$"
+        if opts.get("resource-tag-regex") != want_res:
+            failures.append(f"QX {name!r}: resource-tag-regex must be {want_res!r}, got {opts.get('resource-tag-regex')!r}")
+        if name == "🇺🇸 美国 · Sub2兜底":
+            rx = opts.get("server-tag-regex", "")
+            if "," in rx:
+                failures.append("QX 🇺🇸 美国 · Sub2兜底 server-tag-regex must not contain commas")
+            pat = re.compile(rx)
+            for sample in (
+                "[Sub2]🇺🇸 美国-洛杉矶 04丨1x US",
+                "[Sub2]🇺🇸 美国-西雅图丨1x US",
+                "US Node 0.3X",
+                "US Node 01x",
+                "US LAX02",
+                "US Node x86",
+                "US Node x64",
+                "US Node X86",
+                "US Node X64",
+                "US Node x86_64",
+                "US Node x64-bit",
+            ):
+                if not pat.search(sample):
+                    failures.append(f"QX 🇺🇸 美国 · Sub2兜底 regex missed valid 1x US node: {sample!r}")
+            for sample in (
+                "[Sub2]🇺🇸 美国-檀香山丨3x US",
+                "[Sub2]🇺🇸 美国-家宽 05丨5x US",
+                "[Sub2]🇺🇸 美国-星链丨10x US",
+                "美国 x2",
+                "美国 ×2",
+                "美国 x30",
+                "美国 X50",
+                "美国 x100",
+                "美国 x30USA",
+                "美国 x30usa",
+                "美国 x64usa",
+                "美国 x64-usa",
+                "美国 x64_usa",
+                "美国 x86-us",
+                "美国 2.5XUSA",
+                "美国 2.5xusa",
+                "美国 2.5xunitedstates",
+                "美国 3xus",
+                "美国 02x",
+                "美国 ２x",
+            ):
+                if pat.search(sample):
+                    failures.append(f"QX 🇺🇸 美国 · Sub2兜底 regex failed to exclude high-multiplier node: {sample!r}")
     if not any(line.rstrip().endswith("enabled=true") for line in sec["rewrite_remote"]):
         failures.append("QX [rewrite_remote] has no enabled rewrite")
     siri_lines = [l for l in sec["rewrite_remote"] if "iRingo.Siri.snippet" in l]

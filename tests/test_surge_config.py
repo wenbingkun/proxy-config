@@ -147,6 +147,45 @@ def sections(text: str) -> dict[str, list[str]]:
     return result
 
 
+US_GROUP = "🇺🇸 美国节点"
+# Surge is frozen (2026-10-24) and single-airport: pin its 31-group order and US select filter
+# independently of Loon/QX dual-subscription changes.
+FROZEN_SURGE_GROUPS = [
+    "🚀 手动切换",
+    "🌏 全球加速",
+    "🤖 人工智能",
+    "🎬 流媒体",
+    "🎮 游戏平台",
+    "🌐 社交平台",
+    "🎙️ 商务协作",
+    "👨‍💻 开发服务",
+    "💰 加密货币",
+    "🛒 电商支付",
+    "🍎 苹果服务",
+    "🌌 谷歌服务",
+    "Ⓜ️ 微软服务",
+    "📺 哔哩哔哩",
+    "🇨🇳 国内服务",
+    "📡 网络测速",
+    "🐟 兜底分流",
+    "♻️ 自动选择",
+    "🌐 故障转移",
+    "🇭🇰 香港节点",
+    "🇨🇳 台湾节点",
+    "🇯🇵 日本节点",
+    "🇰🇷 韩国节点",
+    "🇺🇸 美国节点",
+    "🇸🇬 狮城节点",
+    "🌏 东南亚节点",
+    "🌏 亚洲其他节点",
+    "🇪🇺 欧洲节点",
+    "🌎 美洲节点",
+    "🏝️ 大洋洲节点",
+    "🌍 非洲节点",
+]
+FROZEN_SURGE_US_FILTER = r"(?i)美国|美國|(^|[^a-z])(us|usa|united ?states)([^a-z]|$)"
+
+
 def loon_parts() -> tuple[dict[str, str], list[tuple[str, str, list[str]]], list[str]]:
     sec = sections(LOON.read_text(encoding="utf-8"))
     filters = {}
@@ -159,7 +198,9 @@ def loon_parts() -> tuple[dict[str, str], list[tuple[str, str, list[str]]], list
         if name.endswith(build_rules.HOME_AUTO_SUFFIX):
             continue
         parts = [p.strip() for p in rest.split(",")]
-        members = [p for p in parts[1:] if not p.startswith(("img-url=", "interval=", "tolerance="))]
+        members = [
+            p for p in parts[1:] if not p.startswith(("img-url=", "interval=", "tolerance=", "max-timeout="))
+        ]
         groups.append((name, parts[0], members))
     return filters, groups, sec["Remote Rule"]
 
@@ -175,19 +216,24 @@ def surge_groups() -> list[tuple[str, str, str]]:
 
 def check_groups(failures: list[str]) -> None:
     filters, loon, _ = loon_parts()
-    expected = [g for g in loon if g[0] != AD_GROUP]
+    loon_by_name = {name: (kind, members) for name, kind, members in loon}
     surge = surge_groups()
-    if [g[0] for g in surge] != [g[0] for g in expected]:
-        failures.append(f"group names/order must match Loon without {AD_GROUP}: {[g[0] for g in surge]}")
+    if [g[0] for g in surge] != FROZEN_SURGE_GROUPS:
+        failures.append(f"frozen Surge group names/order changed: {[g[0] for g in surge]}")
         return
-    for (name, kind, opts), (_, loon_kind, members) in zip(surge, expected):
-        if len(members) == 1 and members[0] in filters:
-            want_kind = GROUP_KIND[loon_kind]
-            want_opts = "include-all-proxies=true"
-            if members[0] != "ALL_Filter":
-                want_opts += f', policy-regex-filter="{filters[members[0]]}"'
+    for name, kind, opts in surge:
+        if name == US_GROUP:
+            want_kind = "select"
+            want_opts = f'include-all-proxies=true, policy-regex-filter="{FROZEN_SURGE_US_FILTER}"'
         else:
-            want_kind, want_opts = loon_kind, ", ".join(members)
+            loon_kind, members = loon_by_name[name]
+            if len(members) == 1 and members[0] in filters:
+                want_kind = GROUP_KIND[loon_kind]
+                want_opts = "include-all-proxies=true"
+                if members[0] != "ALL_Filter":
+                    want_opts += f', policy-regex-filter="{filters[members[0]]}"'
+            else:
+                want_kind, want_opts = loon_kind, ", ".join(members)
         if (kind, opts) != (want_kind, want_opts):
             failures.append(f"{name}: got {kind}, {opts[:80]}; want {want_kind}, {want_opts[:80]}")
 

@@ -406,6 +406,416 @@ check_shellcrash_override_error() {
     fi
 }
 
+cfg_value_from_file() {
+    cfg_key=$1
+    cfg_file=$2
+    [ -r "$cfg_file" ] || return 0
+    awk -v key="$cfg_key" '
+        index($0, key "=") == 1 {
+            value = substr($0, length(key) + 2)
+            sub(/[[:space:]]*$/, "", value)
+            if ((substr(value, 1, 1) == "\"" && substr(value, length(value), 1) == "\"") ||
+                (substr(value, 1, 1) == "\047" && substr(value, length(value), 1) == "\047")) {
+                value = substr(value, 2, length(value) - 2)
+            }
+            print value
+            exit
+        }
+    ' "$cfg_file"
+}
+
+us_group_is_fallback() {
+    awk '
+        $0 == "proxy-groups:" { in_groups = 1; next }
+        in_groups && /^[^[:space:]#-]/ { exit }
+        in_groups && /^[[:space:]]*-[[:space:]]+name:[[:space:]]*/ {
+            val = $0
+            sub(/^[[:space:]]*-[[:space:]]+name:[[:space:]]*/, "", val)
+            sub(/[[:space:]]*$/, "", val)
+            if ((substr(val, 1, 1) == "\"" && substr(val, length(val), 1) == "\"") ||
+                (substr(val, 1, 1) == "\047" && substr(val, length(val), 1) == "\047")) {
+                val = substr(val, 2, length(val) - 2)
+            }
+            in_us = (val == "🇺🇸 美国节点")
+            next
+        }
+        in_us && /^[[:space:]]+type:[[:space:]]*fallback[[:space:]]*$/ { found = 1; exit }
+        END { exit found ? 0 : 1 }
+    ' "$1"
+}
+
+us_fallback_state() {
+    # Strict RFC 8259 JSON classifier (byte-mode LC_ALL=C for portable UTF-8 \uXXXX decoding):
+    #   0: confirmed stale 'fixed' (type == "Fallback", complete non-empty 'all', decoded 'fixed' not in 'all')
+    #   2: confirmed valid 'fixed' (decoded 'fixed' is in 'all' -> preserve user pin)
+    #   3: confirmed Fallback with empty/absent 'fixed' (may still be restoring store-selected)
+    #   1: invalid/unconfirmed/non-Fallback JSON (fail-safe -> never DELETE)
+    # Reject any raw NUL byte (U+0000) before awk runs.
+    nul_bytes=$(LC_ALL=C tr -cd '\000' <"$1" | wc -c)
+    [ "$nul_bytes" -eq 0 ] || return 1
+    LC_ALL=C awk '
+        BEGIN {
+            ctrl = ""
+            for (i = 1; i <= 31; i++) ctrl = ctrl sprintf("%c", i)
+            for (i = 1; i <= 255; i++) ord[sprintf("%c", i)] = i
+        }
+        function valid_utf8(str,    i, len, b1, b2, b3, b4) {
+            len = length(str)
+            i = 1
+            while (i <= len) {
+                b1 = ord[substr(str, i, 1)]
+                if (b1 < 128) { i++; continue }
+                if (b1 >= 194 && b1 <= 223) {
+                    if (i + 1 > len) return 0
+                    b2 = ord[substr(str, i + 1, 1)]
+                    if (b2 < 128 || b2 > 191) return 0
+                    i += 2; continue
+                }
+                if (b1 == 224) {
+                    if (i + 2 > len) return 0
+                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]
+                    if (b2 < 160 || b2 > 191 || b3 < 128 || b3 > 191) return 0
+                    i += 3; continue
+                }
+                if ((b1 >= 225 && b1 <= 236) || (b1 >= 238 && b1 <= 239)) {
+                    if (i + 2 > len) return 0
+                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]
+                    if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191) return 0
+                    i += 3; continue
+                }
+                if (b1 == 237) {
+                    if (i + 2 > len) return 0
+                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]
+                    if (b2 < 128 || b2 > 159 || b3 < 128 || b3 > 191) return 0
+                    i += 3; continue
+                }
+                if (b1 == 240) {
+                    if (i + 3 > len) return 0
+                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]; b4 = ord[substr(str, i + 3, 1)]
+                    if (b2 < 144 || b2 > 191 || b3 < 128 || b3 > 191 || b4 < 128 || b4 > 191) return 0
+                    i += 4; continue
+                }
+                if (b1 >= 241 && b1 <= 243) {
+                    if (i + 3 > len) return 0
+                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]; b4 = ord[substr(str, i + 3, 1)]
+                    if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 || b4 < 128 || b4 > 191) return 0
+                    i += 4; continue
+                }
+                if (b1 == 244) {
+                    if (i + 3 > len) return 0
+                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]; b4 = ord[substr(str, i + 3, 1)]
+                    if (b2 < 128 || b2 > 143 || b3 < 128 || b3 > 191 || b4 < 128 || b4 > 191) return 0
+                    i += 4; continue
+                }
+                return 0
+            }
+            return 1
+        }
+        function skip_ws(    ch) {
+            while (pos <= n) {
+                ch = substr(s, pos, 1)
+                if (ch == " " || ch == "\t" || ch == "\r" || ch == "\n") pos++
+                else break
+            }
+        }
+        function hex_val(h,    i, ch, v, idx) {
+            if (length(h) != 4) return -1
+            v = 0
+            for (i = 1; i <= 4; i++) {
+                ch = substr(h, i, 1)
+                idx = index("0123456789abcdef", tolower(ch))
+                if (idx == 0) return -1
+                v = v * 16 + (idx - 1)
+            }
+            return v
+        }
+        function utf8_encode(cp) {
+            if (cp < 128) return sprintf("%c", cp)
+            if (cp < 2048) return sprintf("%c%c", 192 + int(cp / 64), 128 + (cp % 64))
+            if (cp < 65536) return sprintf("%c%c%c", 224 + int(cp / 4096), 128 + (int(cp / 64) % 64), 128 + (cp % 64))
+            return sprintf("%c%c%c%c", 240 + int(cp / 262144), 128 + (int(cp / 4096) % 64), 128 + (int(cp / 64) % 64), 128 + (cp % 64))
+        }
+        function parse_string(    out, ch, esc, cp, cp2) {
+            if (substr(s, pos, 1) != "\"") return 0
+            pos++
+            out = ""
+            while (pos <= n) {
+                ch = substr(s, pos, 1)
+                if (ch == "\\") {
+                    pos++
+                    if (pos > n) return 0
+                    esc = substr(s, pos, 1)
+                    if (esc == "\"" || esc == "\\" || esc == "/") { out = out esc; pos++ }
+                    else if (esc == "b") { out = out "\b"; pos++ }
+                    else if (esc == "f") { out = out "\f"; pos++ }
+                    else if (esc == "n") { out = out "\n"; pos++ }
+                    else if (esc == "r") { out = out "\r"; pos++ }
+                    else if (esc == "t") { out = out "\t"; pos++ }
+                    else if (esc == "u") {
+                        if (pos + 4 > n) return 0
+                        cp = hex_val(substr(s, pos + 1, 4))
+                        if (cp <= 0) return 0
+                        pos += 5
+                        if (cp >= 55296 && cp <= 56319) {
+                            if (substr(s, pos, 2) != "\\u" || pos + 5 > n) return 0
+                            cp2 = hex_val(substr(s, pos + 2, 4))
+                            if (cp2 < 56320 || cp2 > 57343) return 0
+                            pos += 6
+                            cp = 65536 + (cp - 55296) * 1024 + (cp2 - 56320)
+                        } else if (cp >= 56320 && cp <= 57343) {
+                            return 0
+                        }
+                        out = out utf8_encode(cp)
+                    } else {
+                        return 0
+                    }
+                    continue
+                }
+                if (ch == "\"") {
+                    pos++
+                    str_val = out
+                    return 1
+                }
+                if (index(ctrl, ch) > 0) return 0
+                out = out ch
+                pos++
+            }
+            return 0
+        }
+        function parse_value(    ch, start, tok) {
+            skip_ws()
+            if (pos > n) return 0
+            ch = substr(s, pos, 1)
+            if (ch == "\"") return parse_string()
+            if (ch == "{") {
+                pos++
+                skip_ws()
+                if (substr(s, pos, 1) == "}") { pos++; return 1 }
+                while (pos <= n) {
+                    skip_ws()
+                    if (!parse_string()) return 0
+                    skip_ws()
+                    if (substr(s, pos, 1) != ":") return 0
+                    pos++
+                    if (!parse_value()) return 0
+                    skip_ws()
+                    ch = substr(s, pos, 1)
+                    if (ch == ",") { pos++; continue }
+                    if (ch == "}") { pos++; return 1 }
+                    return 0
+                }
+                return 0
+            }
+            if (ch == "[") {
+                pos++
+                skip_ws()
+                if (substr(s, pos, 1) == "]") { pos++; return 1 }
+                while (pos <= n) {
+                    if (!parse_value()) return 0
+                    skip_ws()
+                    ch = substr(s, pos, 1)
+                    if (ch == ",") { pos++; continue }
+                    if (ch == "]") { pos++; return 1 }
+                    return 0
+                }
+                return 0
+            }
+            start = pos
+            while (pos <= n) {
+                ch = substr(s, pos, 1)
+                if (ch == "," || ch == "}" || ch == "]" || ch == " " || ch == "\t" || ch == "\r" || ch == "\n") break
+                pos++
+            }
+            if (pos == start) return 0
+            tok = substr(s, start, pos - start)
+            if (tok == "true" || tok == "false" || tok == "null") return 1
+            if (tok ~ /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/) return 1
+            return 0
+        }
+        function parse_all_array(    ch) {
+            skip_ws()
+            if (substr(s, pos, 1) != "[") return 0
+            pos++
+            delete all_items
+            all_count = 0
+            skip_ws()
+            if (substr(s, pos, 1) == "]") { pos++; return 0 }
+            while (pos <= n) {
+                skip_ws()
+                if (!parse_string()) return 0
+                all_count++
+                all_items[str_val] = 1
+                skip_ws()
+                ch = substr(s, pos, 1)
+                if (ch == ",") { pos++; continue }
+                if (ch == "]") { pos++; return (all_count > 0) }
+                return 0
+            }
+            return 0
+        }
+        { s = s $0 "\n" }
+        END {
+            if (!valid_utf8(s)) exit 1
+            n = length(s)
+            pos = 1
+            skip_ws()
+            if (substr(s, pos, 1) != "{") exit 1
+            pos++
+            has_type = 0; type_val = ""
+            has_fixed = 0; fixed_val = ""
+            has_all = 0
+            skip_ws()
+            if (substr(s, pos, 1) == "}") exit 1
+            while (pos <= n) {
+                skip_ws()
+                if (!parse_string()) exit 1
+                key = str_val
+                skip_ws()
+                if (substr(s, pos, 1) != ":") exit 1
+                pos++
+                skip_ws()
+                if (key == "type") {
+                    if (substr(s, pos, 1) == "\"") {
+                        if (!parse_string()) exit 1
+                        has_type = 1; type_val = str_val
+                    } else if (!parse_value()) exit 1
+                } else if (key == "fixed") {
+                    if (substr(s, pos, 1) == "\"") {
+                        if (!parse_string()) exit 1
+                        has_fixed = 1; fixed_val = str_val
+                    } else if (!parse_value()) exit 1
+                } else if (key == "all") {
+                    if (!parse_all_array()) exit 1
+                    has_all = 1
+                } else {
+                    if (!parse_value()) exit 1
+                }
+                skip_ws()
+                ch = substr(s, pos, 1)
+                if (ch == ",") { pos++; continue }
+                if (ch == "}") { pos++; break }
+                exit 1
+            }
+            skip_ws()
+            if (pos <= n) exit 1
+            if (!has_type || type_val != "Fallback") exit 1
+            if (!has_all) exit 1
+            if (!has_fixed || fixed_val == "") exit 3
+            if (fixed_val in all_items) exit 2
+            exit 0
+        }
+    ' "$1"
+}
+
+reconcile_us_fallback_selection() {
+    us_group_is_fallback "$rendered_config" || return 0
+    controller_port=$(cfg_value_from_file db_port "$shellcrash_cfg")
+    case "$controller_port" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+    if [ "$controller_port" -lt 1 ] || [ "$controller_port" -gt 65535 ]; then
+        return 0
+    fi
+
+    controller_secret=$(cfg_value_from_file secret "$shellcrash_cfg")
+    controller_url="http://127.0.0.1:${controller_port}/proxies/%F0%9F%87%BA%F0%9F%87%B8%20%E7%BE%8E%E5%9B%BD%E8%8A%82%E7%82%B9"
+    us_state_json="$deploy_tmp_dir/us_group_state.json"
+    us_reset_out="$deploy_tmp_dir/us_group_reset.out"
+    auth_cfg="$deploy_tmp_dir/controller_auth.curl"
+    use_auth=0
+    if [ -n "$controller_secret" ]; then
+        escaped_secret=$(printf '%s' "$controller_secret" | sed 's/\\/\\\\/g; s/"/\\"/g')
+        if ! ( umask 077 && printf 'header = "Authorization: Bearer %s"\n' "$escaped_secret" >"$auth_cfg" && chmod 600 "$auth_cfg" ) 2>/dev/null; then
+            log "警告：配置已生效，但无法准备本机控制接口认证文件，跳过 🇺🇸 美国节点 失效缓存自动清理；若从旧版 select 升级且启用了 store-selected，请手动执行 DELETE $controller_url" >&2
+            return 0
+        fi
+        use_auth=1
+    fi
+
+    reconcile_start=$(date +%s)
+    reconcile_deadline=$((reconcile_start + reconcile_wait))
+    reconcile_attempt=0
+    controller_reached=0
+    while :; do
+        if [ "$reconcile_wait" -gt 0 ]; then
+            now_ts=$(date +%s)
+            remaining=$((reconcile_deadline - now_ts))
+            if [ "$reconcile_attempt" -gt 0 ] && [ "$remaining" -le 0 ]; then
+                if [ "$controller_reached" != '1' ]; then
+                    log "提示：配置已生效，但未能查询本机控制接口以检查 🇺🇸 美国节点 固定选择缓存；若从旧版 select 升级且启用了 store-selected，请手动执行 DELETE $controller_url" >&2
+                fi
+                return 0
+            fi
+            [ "$remaining" -ge 1 ] || remaining=1
+            req_max_time=5
+            if [ "$remaining" -lt "$req_max_time" ]; then
+                req_max_time=$remaining
+            fi
+            req_connect_timeout=3
+            if [ "$req_max_time" -lt "$req_connect_timeout" ]; then
+                req_connect_timeout=$req_max_time
+            fi
+        else
+            req_connect_timeout=3
+            req_max_time=5
+        fi
+        reconcile_attempt=$((reconcile_attempt + 1))
+
+        get_ok=0
+        if [ "$use_auth" = '1' ]; then
+            if curl -q -fs --noproxy '*' --connect-timeout "$req_connect_timeout" --max-time "$req_max_time" -K "$auth_cfg" -o "$us_state_json" "$controller_url" 2>/dev/null; then
+                get_ok=1
+            fi
+        else
+            if curl -q -fs --noproxy '*' --connect-timeout "$req_connect_timeout" --max-time "$req_max_time" -o "$us_state_json" "$controller_url" 2>/dev/null; then
+                get_ok=1
+            fi
+        fi
+
+        if [ "$get_ok" = '1' ]; then
+            controller_reached=1
+            state_rc=0
+            us_fallback_state "$us_state_json" || state_rc=$?
+            if [ "$state_rc" -eq 0 ]; then
+                reset_ok=0
+                if [ "$use_auth" = '1' ]; then
+                    if curl -q -fs --noproxy '*' -X DELETE --connect-timeout 3 --max-time 5 -K "$auth_cfg" -o "$us_reset_out" "$controller_url" 2>/dev/null; then
+                        reset_ok=1
+                    fi
+                else
+                    if curl -q -fs --noproxy '*' -X DELETE --connect-timeout 3 --max-time 5 -o "$us_reset_out" "$controller_url" 2>/dev/null; then
+                        reset_ok=1
+                    fi
+                fi
+                if [ "$reset_ok" = '1' ]; then
+                    log '检测到 🇺🇸 美国节点 存在失效的固定选择缓存，已自动清理并恢复自动故障转移。'
+                else
+                    log "警告：配置已生效，且检测到 🇺🇸 美国节点 存在失效的固定选择缓存，但自动清理失败；请手动执行 DELETE $controller_url 以恢复自动故障转移" >&2
+                fi
+                return 0
+            fi
+            if [ "$state_rc" -eq 2 ]; then
+                return 0
+            fi
+        fi
+
+        if [ "$reconcile_wait" -le 0 ]; then
+            if [ "$controller_reached" != '1' ]; then
+                log "提示：配置已生效，但未能查询本机控制接口以检查 🇺🇸 美国节点 固定选择缓存；若从旧版 select 升级且启用了 store-selected，请手动执行 DELETE $controller_url" >&2
+            fi
+            return 0
+        fi
+        now_ts=$(date +%s)
+        if [ "$now_ts" -ge "$reconcile_deadline" ]; then
+            if [ "$controller_reached" != '1' ]; then
+                log "提示：配置已生效，但未能查询本机控制接口以检查 🇺🇸 美国节点 固定选择缓存；若从旧版 select 升级且启用了 store-selected，请手动执行 DELETE $controller_url" >&2
+            fi
+            return 0
+        fi
+        sleep 1
+    done
+}
+
 if [ "$#" -ne 1 ]; then
     fail "用法：$0 /path/to/providers.env"
 fi
@@ -471,6 +881,13 @@ provider_wait=${SHELLCRASH_PROVIDER_WAIT:-60}
 case "$provider_wait" in
     ''|*[!0-9]*) fail 'SHELLCRASH_PROVIDER_WAIT 必须是非负整数' ;;
 esac
+
+reconcile_wait=${SHELLCRASH_RECONCILE_WAIT:-10}
+case "$reconcile_wait" in
+    ''|*[!0-9]*) fail 'SHELLCRASH_RECONCILE_WAIT 必须是非负整数' ;;
+esac
+# Strip leading zeros so POSIX $((...)) arithmetic never parses 08/09 as invalid octal.
+reconcile_wait=$(printf '%s' "$reconcile_wait" | sed 's/^0*\([0-9]\)/\1/')
 
 config_path=${SHELLCRASH_CONFIG_PATH:-$shellcrash_dir/yamls/config.yaml}
 case "$config_path" in
@@ -692,4 +1109,5 @@ check_shellcrash_override_error
 
 deploy_transaction_started=0
 provider_cache_transaction_started=0
+reconcile_us_fallback_selection
 log "ShellCrash 配置部署成功：$config_path"

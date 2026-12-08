@@ -113,18 +113,17 @@ p:
   type: http
   interval: 86400
   health-check:
-    enable: true
-    url: http://www.gstatic.com/generate_204
-    interval: 1800
-    timeout: 5000
-    lazy: true
+    enable: false
+    timeout: 3000
 auto:
   type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
 use:
@@ -134,9 +133,11 @@ use:
 fallback:
   type: fallback
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
 proxy-providers:
@@ -144,11 +145,8 @@ proxy-providers:
     type: http
     interval: 86400
     health-check:
-      enable: true
-      url: http://www.gstatic.com/generate_204
-      interval: 1800
-      timeout: 5000
-      lazy: true
+      enable: false
+      timeout: 3000
     url: https://example.com/subscription.yaml?token=replace-me
     path: ./cache/proxy-providers/sub.yaml
     override:
@@ -337,95 +335,116 @@ proxy-groups:
   name: 🐟 兜底分流
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: ♻️ 自动选择
 - type: fallback
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🌐 故障转移
   filter: .*
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🇭🇰 香港节点
   filter: (?i)香港|港|(^|[^a-z])(hk|hong ?kong)([^a-z]|$)
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🇨🇳 台湾节点
   filter: (?i)台湾|臺灣|台|臺|(^|[^a-z])(tw|taiwan)([^a-z]|$)
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🇯🇵 日本节点
   filter: (?i)日本|(^|[^a-z])(jp|japan)([^a-z]|$)
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🇰🇷 韩国节点
   filter: (?i)韩国|韓國|韩|韓|(^|[^a-z])(kr|korea|south ?korea)([^a-z]|$)
 - name: 🇺🇸 美国节点
-  type: select
+  type: fallback
+  lazy: true
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  timeout: 3000
+  max-failed-times: 2
   proxies:
-  - REJECT
-  use:
-  - Sub
-  filter: (?i)美国|美國|(^|[^a-z])(us|usa|united ?states)([^a-z]|$)
+  - 🇺🇸 美国 · Sub1自动
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🇸🇬 狮城节点
   filter: (?i)新加坡|狮城|獅城|(^|[^a-z])(sg|singapore)([^a-z]|$)
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🌏 东南亚节点
   filter: (?i:东南亚|東南亞|马来西亚|馬來西亞|泰国|泰國|越南|菲律宾|菲律賓|印度尼西亚|印度尼西亞|印尼|柬埔寨|缅甸|緬甸|老挝|寮國|文莱|汶萊|东帝汶|東帝汶|southeast ?asia|malaysia|thailand|vietnam|philippines|indonesia|cambodia|myanmar|laos|brunei|timor(?:-leste)?)|(^|[^A-Za-z])(MY|TH|VN|PH|ID|KH|MM|BN|TL)([^A-Za-z]|$)
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🌏 亚洲其他节点
@@ -434,10 +453,12 @@ proxy-groups:
     ?arab ?emirates|saudi|turkey|iran|iraq|israel|palestine|jordan|lebanon|syria|kuwait|qatar|bahrain|oman|yemen|kazakhstan|uzbekistan|kyrgyzstan|tajikistan|turkmenistan)|(^|[^A-Za-z])(MAC|IND|MDV|BGD|NPL|LKA|BTN|AFG|PAK|MNG|AE|SA|TR|IR|IQ|IL|PS|JO|LB|SY|KW|QA|BH|OM|YE|KZ|UZ|KG|TJ|TM)([^A-Za-z]|$)
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🇪🇺 欧洲节点
@@ -445,10 +466,12 @@ proxy-groups:
     ?kingdom|england|france|germany|netherlands|italy|spain|switzerland|russia|denmark|norway|sweden|finland|czech|poland|belgium|austria|hungary|slovakia|slovenia|croatia|bosnia|serbia|montenegro|macedonia|albania|bulgaria|romania|ukraine|belarus|lithuania|latvia|estonia|iceland|ireland|portugal|greece|malta|cyprus|luxembourg|monaco|andorra|vatican|liechtenstein|moldova|georgia|armenia|azerbaijan|gibraltar)|(^|[^A-Za-z])(EU|UK|GB|FR|DE|NL|IT|ES|CH|RU|DK|NO|SE|FI|CZ|PL|BE|AT|HU|SK|SI|HR|BA|RS|ME|MK|AL|BG|RO|UA|BY|LT|LV|EE|IS|IE|PT|GR|MT|CY|LU|MC|AD|SM|VA|LI|MD|GE|AM|AZ)([^A-Za-z]|$)
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🌎 美洲节点
@@ -458,10 +481,12 @@ proxy-groups:
     ?guiana|colombia|ecuador|venezuela|bolivia|falkland)|(^|[^A-Za-z])(CAN|MX|BR|CL|PE|AR|UY|PY|SR|GY|GF|CO|EC|VE|BO|FK)([^A-Za-z]|$)
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🏝️ 大洋洲节点
@@ -470,10 +495,12 @@ proxy-groups:
     ?islands|niue|norfolk|tokelau|wallis)|(^|[^A-Za-z])(AU|NZ)([^A-Za-z]|$)
 - type: url-test
   lazy: true
-  url: http://www.gstatic.com/generate_204
-  interval: 1800
-  tolerance: 50
-  timeout: 5000
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
   use:
   - Sub
   name: 🌍 非洲节点
@@ -482,6 +509,58 @@ proxy-groups:
     ?-?bissau|lesotho|malawi|niger|uganda|mayotte|zambia|south ?sudan|seychelles|comoros|nigeria|mozambique|mauritius|ivory
     ?coast|tanzania|zimbabwe|senegal|botswana|namibia|sierra ?leone|eswatini|liberia|algeria|madagascar|equatorial ?guinea|burkina
     ?faso|eritrea|ethiopia|central ?african|sao ?tome|reunion|canary ?islands)|(^|[^A-Za-z])(GN|GQ|GW)([^A-Za-z]|$)
+- name: 🇺🇸 美国 · Sub1自动
+  type: url-test
+  hidden: true
+  lazy: true
+  url: https://www.gstatic.com/generate_204
+  expected-status: 204
+  interval: 180
+  tolerance: 80
+  timeout: 3000
+  max-failed-times: 2
+  proxies:
+  - REJECT
+  use:
+  - Sub
+  filter: (?i)美国|美國|(^|[^a-z])(us|usa|united ?states)([^a-z]|$)
+- name: GLOBAL
+  type: select
+  proxies:
+  - DIRECT
+  - 🚀 手动切换
+  - 🌏 全球加速
+  - 🎬 流媒体
+  - 📺 哔哩哔哩
+  - 🌐 社交平台
+  - 🤖 人工智能
+  - 🎮 游戏平台
+  - 👨‍💻 开发服务
+  - 💰 加密货币
+  - 🎙️ 商务协作
+  - 🛒 电商支付
+  - 🍎 苹果服务
+  - 🌌 谷歌服务
+  - Ⓜ️ 微软服务
+  - 🇨🇳 国内服务
+  - 📡 网络测速
+  - 🛡️ 安全防护
+  - 🐟 兜底分流
+  - ♻️ 自动选择
+  - 🌐 故障转移
+  - 🇭🇰 香港节点
+  - 🇨🇳 台湾节点
+  - 🇯🇵 日本节点
+  - 🇰🇷 韩国节点
+  - 🇺🇸 美国节点
+  - 🇸🇬 狮城节点
+  - 🌏 东南亚节点
+  - 🌏 亚洲其他节点
+  - 🇪🇺 欧洲节点
+  - 🌎 美洲节点
+  - 🏝️ 大洋洲节点
+  - 🌍 非洲节点
+  - REJECT
 rule-providers:
   AdGuard:
     type: http
