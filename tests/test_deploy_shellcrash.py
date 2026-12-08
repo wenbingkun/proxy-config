@@ -253,6 +253,10 @@ case "$url" in
                 printf '%s' "$step_line" >"$output"
                 exit 0
             fi
+            if [ -f "$FAKE_HTTP_ROOT/us_controller_final_state.json" ] && [ "$connect_timeout" = '1' ] && [ "$max_time" = '2' ]; then
+                cp "$FAKE_HTTP_ROOT/us_controller_final_state.json" "$output"
+                exit 0
+            fi
             cp "$FAKE_HTTP_ROOT/us_controller_state.json" "$output"
         else
             : >"$output"
@@ -1108,12 +1112,14 @@ exec /bin/mv "$@"
         elapsed = time.monotonic() - t0
         sleep_path.unlink()
         assert "已自动清理" not in output, output
+        assert "未出现固定选择缓存" in output and f"DELETE {us_endpoint}" in output, output
         calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
         assert len(calls) == 1 and calls[0].startswith(f"first=-q noproxy=* ct=1 mt=1 GET {us_endpoint} "), calls
         assert elapsed < 2.5, f"reconcile loop exceeded wall-clock deadline: {elapsed:.2f}s"
+
         # Case 5: leading-zero SHELLCRASH_RECONCILE_WAIT (08/09) must be normalized as decimal, not octal error.
         (fixtures_dir / "us_controller_state.json").write_text(
-            '{"all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"],"fixed":"[Sub1]🇺🇸 美国 01","type":"Fallback"}',
+            '{"all":["REJECT","[Sub1]🇺🇸 美国 01","[Sub2]🇺🇸 美国 02"],"fixed":"🇺🇸 美国 · Sub1自动","type":"Fallback"}',
             encoding="utf-8",
         )
         controller_calls_path.unlink()
@@ -1122,6 +1128,39 @@ exec /bin/mv "$@"
         assert "已自动清理并恢复自动故障转移" in output, output
         calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
         assert len(calls) == 2 and calls[1].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
+
+        # Case 6: slow provider restores stale nested child group name right after the final 1s sleep at deadline;
+        # the bounded final deadline probe (ct=1 mt=2) must catch it and issue DELETE instead of silently exiting.
+        (fixtures_dir / "us_controller_state.json").write_text(
+            '{"type":"Fallback","all":["REJECT","[Sub1]🇺🇸 美国 01","[Sub2]🇺🇸 美国 02"],"fixed":""}',
+            encoding="utf-8",
+        )
+        final_state_path = fixtures_dir / "us_controller_final_state.json"
+        final_state_path.write_text(
+            '{"type":"Fallback","all":["REJECT","[Sub1]🇺🇸 美国 01","[Sub2]🇺🇸 美国 02"],"fixed":"🇺🇸 美国 · Sub1自动"}',
+            encoding="utf-8",
+        )
+        controller_calls_path.unlink()
+        write_env(env_path, shellcrash_dir, "real-dual.yaml", reconcile_wait="2")
+        output = run_deploy(env_path, process_env, should_succeed=True)
+        final_state_path.unlink()
+        assert "已自动清理并恢复自动故障转移" in output, output
+        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
+        assert len(calls) >= 3, calls
+        assert calls[-2].startswith(f"first=-q noproxy=* ct=1 mt=2 GET {us_endpoint} "), calls
+        assert calls[-1].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
+
+        # Case 7: slow provider still not finished even after final deadline probe (fixed remains "") ->
+        # must emit explicit warning with manual DELETE hint instead of silent exit.
+        controller_calls_path.unlink()
+        write_env(env_path, shellcrash_dir, "real-dual.yaml", reconcile_wait="2")
+        output = run_deploy(env_path, process_env, should_succeed=True)
+        assert "已自动清理" not in output, output
+        assert "未出现固定选择缓存" in output and f"DELETE {us_endpoint}" in output and "SHELLCRASH_RECONCILE_WAIT" in output, output
+        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
+        assert len(calls) >= 2, calls
+        assert calls[-1].startswith(f"first=-q noproxy=* ct=1 mt=2 GET {us_endpoint} "), calls
+
         shellcrash_cfg.write_text("disoverride=0\n", encoding="utf-8")
 
     print("ShellCrash deployment transaction tests passed")

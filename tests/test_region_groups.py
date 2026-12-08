@@ -84,18 +84,14 @@ def load_clash_filters() -> dict[str, str]:
     data = yaml.safe_load(CLASH_CONFIG.read_text(encoding="utf-8")) or {}
     groups = data.get("proxy-groups", [])
     by_name = {group["name"]: group for group in groups if isinstance(group, dict) and "name" in group}
+    for forbidden in (US_SUB1_CHILD, US_SUB2_CHILD):
+        if forbidden in by_name:
+            raise AssertionError(f"Clash must not define nested US child group {forbidden!r}")
     filters = {
         name: by_name[name]["filter"]
         for name in REGION_GROUPS
-        if name != US_GROUP and name in by_name and isinstance(by_name[name].get("filter"), str)
+        if name in by_name and isinstance(by_name[name].get("filter"), str)
     }
-    if US_SUB1_CHILD in by_name and isinstance(by_name[US_SUB1_CHILD].get("filter"), str):
-        filters[US_GROUP] = by_name[US_SUB1_CHILD]["filter"]
-    if (
-        US_SUB2_CHILD not in by_name
-        or by_name[US_SUB2_CHILD].get("filter") != filters.get(US_GROUP)
-    ):
-        raise AssertionError(f"Clash {US_SUB2_CHILD} filter must match {US_SUB1_CHILD}")
     missing = sorted(set(REGION_GROUPS) - set(filters))
     if missing:
         raise AssertionError(f"Clash missing region filters: {missing}")

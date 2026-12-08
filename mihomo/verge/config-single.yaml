@@ -412,7 +412,10 @@ proxy-groups:
   timeout: 3000
   max-failed-times: 2
   proxies:
-  - 🇺🇸 美国 · Sub1自动
+  - REJECT
+  use:
+  - Sub
+  filter: (?i)美国|美國|(^|[^a-z])(us|usa|united ?states)([^a-z]|$)
 - type: url-test
   lazy: true
   url: https://www.gstatic.com/generate_204
@@ -509,21 +512,6 @@ proxy-groups:
     ?-?bissau|lesotho|malawi|niger|uganda|mayotte|zambia|south ?sudan|seychelles|comoros|nigeria|mozambique|mauritius|ivory
     ?coast|tanzania|zimbabwe|senegal|botswana|namibia|sierra ?leone|eswatini|liberia|algeria|madagascar|equatorial ?guinea|burkina
     ?faso|eritrea|ethiopia|central ?african|sao ?tome|reunion|canary ?islands)|(^|[^A-Za-z])(GN|GQ|GW)([^A-Za-z]|$)
-- name: 🇺🇸 美国 · Sub1自动
-  type: url-test
-  hidden: true
-  lazy: true
-  url: https://www.gstatic.com/generate_204
-  expected-status: 204
-  interval: 180
-  tolerance: 80
-  timeout: 3000
-  max-failed-times: 2
-  proxies:
-  - REJECT
-  use:
-  - Sub
-  filter: (?i)美国|美國|(^|[^a-z])(us|usa|united ?states)([^a-z]|$)
 - name: GLOBAL
   type: select
   proxies:

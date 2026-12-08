@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline regression contracts for US two-tier fallback fail-closed (REJECT),
+"""Offline regression contracts for US single-layer fallback fail-closed (REJECT),
 Sub2 strict isolation, high-multiplier exclusion regex, and AI group/rule guards.
 """
 from __future__ import annotations
@@ -234,19 +234,14 @@ def assert_us_failclosed_contract(data: dict, is_dual: bool, label: str) -> None
     if not isinstance(groups, list):
         raise AssertionError(f"{label}: missing proxy-groups list")
 
-    expected_order = (
-        EXPECTED_BASE_GROUP_ORDER + [US_SUB1_CHILD, US_SUB2_CHILD, GLOBAL_GROUP]
-        if is_dual
-        else EXPECTED_BASE_GROUP_ORDER + [US_SUB1_CHILD, GLOBAL_GROUP]
-    )
+    expected_order = EXPECTED_BASE_GROUP_ORDER + [GLOBAL_GROUP]
     names = [g.get("name") for g in groups if isinstance(g, dict)]
     if names != expected_order:
         raise AssertionError(f"{label}: proxy-group names/order changed: {names}")
 
     by_name = {g["name"]: g for g in groups}
 
-    # Explicit GLOBAL group must keep DIRECT first (matching Mihomo's default), hide the two US child groups,
-    # and never pull providers directly.
+    # Explicit GLOBAL group must keep DIRECT first (matching Mihomo's default) and never pull providers directly.
     global_group = by_name[GLOBAL_GROUP]
     expected_global_proxies = ["DIRECT"] + EXPECTED_BASE_GROUP_ORDER + ["REJECT"]
     if global_group.get("type") != "select" or global_group.get("proxies") != expected_global_proxies:
@@ -254,50 +249,30 @@ def assert_us_failclosed_contract(data: dict, is_dual: bool, label: str) -> None
     if "use" in global_group:
         raise AssertionError(f"{label}: {GLOBAL_GROUP} must not reference providers via 'use'")
 
-    # 1. Outer US fallback group contract (Sub1 primary -> Sub2 1x backup in dual mode)
+    # 1. Single-layer US fallback group contract (Sub primary -> Sub2 1x backup in dual mode; static REJECT fail-closed).
+    # Never nest a url-test(proxies=[REJECT]) child inside fallback: Mihomo v1.19.31 locks the child onto REJECT on cold start.
+    for forbidden_child in (US_SUB1_CHILD, US_SUB2_CHILD):
+        if forbidden_child in by_name:
+            raise AssertionError(
+                f"{label}: forbidden nested US child group {forbidden_child!r} found (breaks cold start)"
+            )
     us = by_name[US_GROUP]
     if us.get("type") != "fallback":
         raise AssertionError(f"{label}: {US_GROUP} type must be 'fallback', got {us.get('type')!r}")
-    expected_us_proxies = [US_SUB1_CHILD, US_SUB2_CHILD] if is_dual else [US_SUB1_CHILD]
-    if us.get("proxies") != expected_us_proxies:
+    if us.get("proxies") != ["REJECT"]:
         raise AssertionError(
-            f"{label}: {US_GROUP} proxies mismatch: {us.get('proxies')!r} != {expected_us_proxies!r}"
+            f"{label}: {US_GROUP} must set static proxies=['REJECT'] only, got {us.get('proxies')!r}"
         )
-    if "use" in us:
-        raise AssertionError(f"{label}: {US_GROUP} must delegate providers to hidden child groups")
+    expected_us_use = ["Sub", "Sub2"] if is_dual else ["Sub"]
+    if us.get("use") != expected_us_use:
+        raise AssertionError(
+            f"{label}: {US_GROUP} use mismatch: {us.get('use')!r} != {expected_us_use!r}"
+        )
+    if us.get("filter") != EXPECTED_US_FILTER:
+        raise AssertionError(f"{label}: {US_GROUP} filter regex changed")
     assert_auto_probe_fields(us, label, expect_tolerance=False)
 
-    # 2. Hidden US child url-test groups (fail-closed static REJECT first)
-    us_sub1 = by_name[US_SUB1_CHILD]
-    if us_sub1.get("type") != "url-test" or us_sub1.get("hidden") is not True:
-        raise AssertionError(f"{label}: {US_SUB1_CHILD} must be a hidden url-test group")
-    if us_sub1.get("proxies") != ["REJECT"]:
-        raise AssertionError(
-            f"{label}: {US_SUB1_CHILD} must set static proxies=['REJECT'] only, got {us_sub1.get('proxies')!r}"
-        )
-    if us_sub1.get("use") != ["Sub"]:
-        raise AssertionError(f"{label}: {US_SUB1_CHILD} must use ['Sub'], got {us_sub1.get('use')!r}")
-    if us_sub1.get("filter") != EXPECTED_US_FILTER:
-        raise AssertionError(f"{label}: {US_SUB1_CHILD} filter regex changed")
-    assert_auto_probe_fields(us_sub1, label, expect_tolerance=True)
-
-    if is_dual:
-        us_sub2 = by_name[US_SUB2_CHILD]
-        if us_sub2.get("type") != "url-test" or us_sub2.get("hidden") is not True:
-            raise AssertionError(f"{label}: {US_SUB2_CHILD} must be a hidden url-test group")
-        if us_sub2.get("proxies") != ["REJECT"]:
-            raise AssertionError(
-                f"{label}: {US_SUB2_CHILD} must set static proxies=['REJECT'] only, got {us_sub2.get('proxies')!r}"
-            )
-        if us_sub2.get("use") != ["Sub2"]:
-            raise AssertionError(f"{label}: {US_SUB2_CHILD} must use ['Sub2'], got {us_sub2.get('use')!r}")
-        if us_sub2.get("filter") != EXPECTED_US_FILTER:
-            raise AssertionError(f"{label}: {US_SUB2_CHILD} filter regex changed")
-        if us_sub2.get("exclude-filter") != EXPECTED_HIGH_MULTIPLIER_RE:
-            raise AssertionError(f"{label}: {US_SUB2_CHILD} exclude-filter changed")
-        assert_auto_probe_fields(us_sub2, label, expect_tolerance=True)
-
-    # 3. Sub2 strict isolation & probe tuning across all non-US provider groups
+    # 2. Sub2 strict isolation & probe tuning across all non-US provider groups
     for g in groups:
         gname = g["name"]
         for implicit_key in ("include-all", "include-all-proxies", "include-all-providers"):
@@ -306,10 +281,10 @@ def assert_us_failclosed_contract(data: dict, is_dual: bool, label: str) -> None
                     f"{label}: {gname!r} must not set {implicit_key} (could implicitly pull Sub2)"
                 )
         use = g.get("use") or []
-        if gname == US_SUB2_CHILD:
+        if gname == US_GROUP:
             continue
         if "Sub2" in use:
-            raise AssertionError(f"{label}: Sub2 leaked into non-US-Sub2 group {gname!r}: use={use!r}")
+            raise AssertionError(f"{label}: Sub2 leaked into non-US group {gname!r}: use={use!r}")
         if gname in NON_US_SUB1_USE_GROUPS:
             if use != ["Sub"]:
                 raise AssertionError(f"{label}: {gname} must use ['Sub'] only, got {use!r}")
@@ -318,7 +293,7 @@ def assert_us_failclosed_contract(data: dict, is_dual: bool, label: str) -> None
             elif g.get("type") == "fallback":
                 assert_auto_probe_fields(g, label, expect_tolerance=False)
 
-    # 4. Consumer boundary check (exact 12 business direct consumers, 0 indirect, 0 rules referencing US or child groups directly)
+    # 3. Consumer boundary check (exact 12 business direct consumers, 0 indirect, 0 rules referencing US directly)
     business_groups = [g for g in groups if g["name"] != GLOBAL_GROUP]
     direct = [g["name"] for g in business_groups if US_GROUP in (g.get("proxies") or [])]
     if direct != EXPECTED_US_DIRECT_CONSUMERS:
@@ -330,14 +305,6 @@ def assert_us_failclosed_contract(data: dict, is_dual: bool, label: str) -> None
     ]
     if indirect:
         raise AssertionError(f"{label}: unexpected indirect {US_GROUP} consumers: {indirect}")
-    child_consumers = {
-        child: [g["name"] for g in groups if child in (g.get("proxies") or [])]
-        for child in (US_SUB1_CHILD, US_SUB2_CHILD)
-        if child in by_name
-    }
-    for child, consumers in child_consumers.items():
-        if consumers != [US_GROUP]:
-            raise AssertionError(f"{label}: {child} must only be referenced by {US_GROUP}, got {consumers}")
     rules = data.get("rules") or []
     us_rules = [
         r for r in rules if isinstance(r, str) and any(n in r for n in (US_GROUP, US_SUB1_CHILD, US_SUB2_CHILD))
@@ -401,23 +368,23 @@ def main() -> int:
     # Negative mutation tests against the source config
     source = yaml.safe_load((ROOT / "mihomo/verge/config.yaml").read_text(encoding="utf-8"))
 
-    def remove_sub1_reject(cfg: dict) -> None:
-        next(g for g in cfg["proxy-groups"] if g["name"] == US_SUB1_CHILD).pop("proxies")
+    def remove_us_reject(cfg: dict) -> None:
+        next(g for g in cfg["proxy-groups"] if g["name"] == US_GROUP).pop("proxies")
 
-    def remove_sub2_reject(cfg: dict) -> None:
-        next(g for g in cfg["proxy-groups"] if g["name"] == US_SUB2_CHILD).pop("proxies")
-
-    def add_direct_to_sub1(cfg: dict) -> None:
-        next(g for g in cfg["proxy-groups"] if g["name"] == US_SUB1_CHILD)["proxies"] = ["REJECT", "DIRECT"]
+    def add_direct_to_us(cfg: dict) -> None:
+        next(g for g in cfg["proxy-groups"] if g["name"] == US_GROUP)["proxies"] = ["REJECT", "DIRECT"]
 
     def flip_us_priority(cfg: dict) -> None:
-        next(g for g in cfg["proxy-groups"] if g["name"] == US_GROUP)["proxies"] = [US_SUB2_CHILD, US_SUB1_CHILD]
+        next(g for g in cfg["proxy-groups"] if g["name"] == US_GROUP)["use"] = ["Sub2", "Sub"]
+
+    def convert_us_to_url_test(cfg: dict) -> None:
+        next(g for g in cfg["proxy-groups"] if g["name"] == US_GROUP)["type"] = "url-test"
 
     def leak_sub2_to_hk(cfg: dict) -> None:
         next(g for g in cfg["proxy-groups"] if g["name"] == "🇭🇰 香港节点")["use"] = ["Sub", "Sub2"]
 
     def drop_sub2_multiplier_exclude(cfg: dict) -> None:
-        next(g for g in cfg["proxy-groups"] if g["name"] == US_SUB2_CHILD).pop("exclude-filter")
+        cfg["proxy-providers"]["Sub2"]["exclude-filter"] = "(?i)剩余|到期"
 
     def narrow_ai_group(cfg: dict) -> None:
         next(g for g in cfg["proxy-groups"] if g["name"] == AI_GROUP)["proxies"] = [US_GROUP]
@@ -430,23 +397,23 @@ def main() -> int:
     def add_include_all_providers_to_hk(cfg: dict) -> None:
         next(g for g in cfg["proxy-groups"] if g["name"] == "🇭🇰 香港节点")["include-all-providers"] = True
 
-    def leak_sub2_child_into_global(cfg: dict) -> None:
-        next(g for g in cfg["proxy-groups"] if g["name"] == GLOBAL_GROUP)["proxies"].append(US_SUB2_CHILD)
+    def leak_sub2_into_global(cfg: dict) -> None:
+        next(g for g in cfg["proxy-groups"] if g["name"] == GLOBAL_GROUP)["use"] = ["Sub2"]
 
     def drop_sub2_timeout(cfg: dict) -> None:
         cfg["proxy-providers"]["Sub2"]["health-check"] = {"enable": False}
 
     mutations = (
-        ("remove-sub1-reject", remove_sub1_reject),
-        ("remove-sub2-reject", remove_sub2_reject),
-        ("add-direct-to-sub1", add_direct_to_sub1),
+        ("remove-us-reject", remove_us_reject),
+        ("add-direct-to-us", add_direct_to_us),
         ("flip-us-priority", flip_us_priority),
+        ("convert-us-to-url-test", convert_us_to_url_test),
         ("leak-sub2-to-hk", leak_sub2_to_hk),
         ("drop-sub2-multiplier-exclude", drop_sub2_multiplier_exclude),
         ("narrow-ai-group", narrow_ai_group),
         ("move-anthropic-front", move_anthropic_front),
         ("include-all-providers-hk", add_include_all_providers_to_hk),
-        ("leak-sub2-child-global", leak_sub2_child_into_global),
+        ("leak-sub2-global", leak_sub2_into_global),
         ("drop-sub2-timeout", drop_sub2_timeout),
     )
     for mut_name, fn in mutations:

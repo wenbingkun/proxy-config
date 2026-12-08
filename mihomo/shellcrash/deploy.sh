@@ -736,24 +736,30 @@ reconcile_us_fallback_selection() {
     reconcile_deadline=$((reconcile_start + reconcile_wait))
     reconcile_attempt=0
     controller_reached=0
+    last_state_rc=0
+    final_probe=0
     while :; do
         if [ "$reconcile_wait" -gt 0 ]; then
             now_ts=$(date +%s)
             remaining=$((reconcile_deadline - now_ts))
             if [ "$reconcile_attempt" -gt 0 ] && [ "$remaining" -le 0 ]; then
-                if [ "$controller_reached" != '1' ]; then
-                    log "提示：配置已生效，但未能查询本机控制接口以检查 🇺🇸 美国节点 固定选择缓存；若从旧版 select 升级且启用了 store-selected，请手动执行 DELETE $controller_url" >&2
+                if [ "$final_probe" = '1' ]; then
+                    final_probe=2
+                    req_connect_timeout=1
+                    req_max_time=2
+                else
+                    break
                 fi
-                return 0
-            fi
-            [ "$remaining" -ge 1 ] || remaining=1
-            req_max_time=5
-            if [ "$remaining" -lt "$req_max_time" ]; then
-                req_max_time=$remaining
-            fi
-            req_connect_timeout=3
-            if [ "$req_max_time" -lt "$req_connect_timeout" ]; then
-                req_connect_timeout=$req_max_time
+            else
+                [ "$remaining" -ge 1 ] || remaining=1
+                req_max_time=5
+                if [ "$remaining" -lt "$req_max_time" ]; then
+                    req_max_time=$remaining
+                fi
+                req_connect_timeout=3
+                if [ "$req_max_time" -lt "$req_connect_timeout" ]; then
+                    req_connect_timeout=$req_max_time
+                fi
             fi
         else
             req_connect_timeout=3
@@ -776,6 +782,7 @@ reconcile_us_fallback_selection() {
             controller_reached=1
             state_rc=0
             us_fallback_state "$us_state_json" || state_rc=$?
+            last_state_rc=$state_rc
             if [ "$state_rc" -eq 0 ]; then
                 reset_ok=0
                 if [ "$use_auth" = '1' ]; then
@@ -799,21 +806,28 @@ reconcile_us_fallback_selection() {
             fi
         fi
 
-        if [ "$reconcile_wait" -le 0 ]; then
-            if [ "$controller_reached" != '1' ]; then
-                log "提示：配置已生效，但未能查询本机控制接口以检查 🇺🇸 美国节点 固定选择缓存；若从旧版 select 升级且启用了 store-selected，请手动执行 DELETE $controller_url" >&2
-            fi
-            return 0
+        if [ "$reconcile_wait" -le 0 ] || [ "$final_probe" = '2' ]; then
+            break
         fi
         now_ts=$(date +%s)
         if [ "$now_ts" -ge "$reconcile_deadline" ]; then
-            if [ "$controller_reached" != '1' ]; then
-                log "提示：配置已生效，但未能查询本机控制接口以检查 🇺🇸 美国节点 固定选择缓存；若从旧版 select 升级且启用了 store-selected，请手动执行 DELETE $controller_url" >&2
-            fi
-            return 0
+            break
         fi
         sleep 1
+        now_ts=$(date +%s)
+        if [ "$now_ts" -ge "$reconcile_deadline" ]; then
+            final_probe=1
+        fi
     done
+
+    if [ "$controller_reached" != '1' ]; then
+        log "提示：配置已生效，但未能查询本机控制接口以检查 🇺🇸 美国节点 固定选择缓存；若从旧版 select 或嵌套结构升级且启用了 store-selected，请手动执行 DELETE $controller_url" >&2
+    elif [ "$last_state_rc" -eq 3 ]; then
+        log "提示：配置已生效，但在等待窗口（${reconcile_wait}s）内 🇺🇸 美国节点 未出现固定选择缓存；若慢订阅在窗口结束后才恢复旧缓存，请手动执行 DELETE $controller_url 或调大 SHELLCRASH_RECONCILE_WAIT" >&2
+    elif [ "$last_state_rc" -eq 1 ]; then
+        log "提示：配置已生效，但本机控制接口返回的 🇺🇸 美国节点 状态未匹配预期 Fallback 格式，未自动清理；如需恢复自动故障转移，请手动核对并执行 DELETE $controller_url" >&2
+    fi
+    return 0
 }
 
 if [ "$#" -ne 1 ]; then
