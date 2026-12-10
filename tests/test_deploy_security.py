@@ -7,7 +7,14 @@ import subprocess
 import tempfile
 import time
 
-from test_deploy_shellcrash import DEPLOY_SCRIPT, TEMPLATE, TEST_PROVIDER_URL_1_CHANGED, write_env, write_executable
+from test_deploy_shellcrash import (
+    DEPLOY_SCRIPT,
+    LEGACY_DUAL_TEMPLATE,
+    TEMPLATE,
+    TEST_PROVIDER_URL_1_CHANGED,
+    write_env,
+    write_executable,
+)
 
 
 def wait_for(path, process):
@@ -50,7 +57,11 @@ fi
         config = root / 'yamls/config.yaml'
         cache = root / 'cache/proxy-providers/sub.yaml'
         cache2 = root / 'cache/proxy-providers/sub2.yaml'
-        old = TEMPLATE.replace('https://example.com/__SUB_URL_1__', 'https://old.test/sub').replace('https://example.com/__SUB_URL_2__', 'https://old.test/sub2').encode()
+        old = (
+            LEGACY_DUAL_TEMPLATE.replace('https://example.com/__SUB_URL_1__', 'https://old.test/sub')
+            .replace('https://example.com/__SUB_URL_2__', 'https://old.test/sub2')
+            .encode()
+        )
         env = base / 'providers.env'
         write_env(env, root, 'good.yaml', provider_url_1=TEST_PROVIDER_URL_1_CHANGED)
         process_env = dict(os.environ, PATH=str(fake) + os.pathsep + os.environ['PATH'], FIXTURE_TEMPLATE=str(template))

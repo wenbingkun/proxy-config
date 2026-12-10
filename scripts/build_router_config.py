@@ -12,9 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_PATH = ROOT / "mihomo" / "verge" / "config.yaml"
-WINDOWS_SINGLE_OUTPUT_PATH = ROOT / "mihomo" / "verge" / "config-single.yaml"
-ROUTER_DUAL_OUTPUT_PATH = ROOT / "mihomo" / "shellcrash" / "config-router.template.yaml"
-ROUTER_SINGLE_OUTPUT_PATH = ROOT / "mihomo" / "shellcrash" / "config-router-single.template.yaml"
+ROUTER_OUTPUT_PATH = ROOT / "mihomo" / "shellcrash" / "config-router.template.yaml"
 
 # ShellCrash keeps these sections when its default configuration override is enabled.
 POLICY_SECTIONS = (
@@ -27,11 +25,10 @@ POLICY_SECTIONS = (
     "listeners",
 )
 
-# These valid example URLs keep the public template acceptable to `mihomo -t`.
-# The router deployment script replaces the full values with device-local secrets.
+# Valid example URL keeps the public template acceptable to `mihomo -t`.
+# The router deployment script replaces the full value with a device-local secret.
 PROVIDER_PLACEHOLDERS = {
     "Sub": "https://example.com/__SUB_URL_1__",
-    "Sub2": "https://example.com/__SUB_URL_2__",
 }
 
 
@@ -76,11 +73,10 @@ def validate_references(
     if not isinstance(rules, list) or not rules:
         raise ValueError("router template requires a non-empty 'rules' list")
 
-    missing_placeholders = sorted(required_proxy_providers - set(providers))
-    if missing_placeholders:
+    if set(providers) != required_proxy_providers:
         raise ValueError(
-            "missing proxy providers required for local injection: "
-            + ", ".join(missing_placeholders)
+            f"router template must define exact proxy providers {sorted(required_proxy_providers)}, "
+            f"got {sorted(providers)}"
         )
 
     group_names: set[str] = set()
@@ -151,88 +147,6 @@ def validate_references(
             raise ValueError(f"rule {index} references missing policy {policy!r}")
 
 
-def keep_proxy_providers(config: dict[str, object], provider_names: set[str]) -> None:
-    providers = config.get("proxy-providers")
-    if not isinstance(providers, dict):
-        raise ValueError("source config must contain a 'proxy-providers' mapping")
-
-    for name in list(providers):
-        if name not in provider_names:
-            providers.pop(name)
-
-    groups = config.get("proxy-groups")
-    if isinstance(groups, list):
-        dropped_groups: set[str] = set()
-        kept_groups: list[object] = []
-        for group in groups:
-            if isinstance(group, dict):
-                group_name = group.get("name")
-                if "use" in group:
-                    original_use = group["use"]
-                    if not isinstance(original_use, list) or not all(
-                        isinstance(item, str) for item in original_use
-                    ):
-                        raise ValueError(
-                            f"proxy group {group_name!r} field 'use' must be a list of strings"
-                        )
-                    filtered_use = [name for name in original_use if name in provider_names]
-                    if original_use and not filtered_use:
-                        if group.get("hidden") is True and isinstance(group_name, str):
-                            dropped_groups.add(group_name)
-                            continue
-                        raise ValueError(
-                            f"proxy group {group_name!r} lost all providers after filtering"
-                        )
-                    group["use"] = filtered_use
-                if "proxies" in group:
-                    original_proxies = group["proxies"]
-                    if not isinstance(original_proxies, list) or not all(
-                        isinstance(item, str) for item in original_proxies
-                    ):
-                        raise ValueError(
-                            f"proxy group {group_name!r} field 'proxies' must be a list of strings"
-                        )
-            kept_groups.append(group)
-
-        while dropped_groups:
-            newly_dropped: set[str] = set()
-            next_groups: list[object] = []
-            for group in kept_groups:
-                if isinstance(group, dict) and "proxies" in group:
-                    original_proxies = group["proxies"]
-                    filtered_proxies = [
-                        target for target in original_proxies if target not in dropped_groups
-                    ]
-                    if original_proxies and not filtered_proxies and not group.get("use"):
-                        if group.get("hidden") is True and isinstance(group.get("name"), str):
-                            newly_dropped.add(group["name"])
-                            continue
-                        raise ValueError(
-                            f"proxy group {group.get('name')!r} has no remaining targets after pruning"
-                        )
-                    group["proxies"] = filtered_proxies
-                next_groups.append(group)
-            kept_groups = next_groups
-            dropped_groups = newly_dropped
-
-        config["proxy-groups"] = kept_groups
-
-    def prune_uses(value: object) -> None:
-        if isinstance(value, dict):
-            use = value.get("use")
-            if isinstance(use, list):
-                if not all(isinstance(item, str) for item in use):
-                    raise ValueError("field 'use' must be a list of strings")
-                value["use"] = [name for name in use if name in provider_names]
-            for child in value.values():
-                prune_uses(child)
-        elif isinstance(value, list):
-            for child in value:
-                prune_uses(child)
-
-    prune_uses(config)
-
-
 def dump_config(config: dict[str, object]) -> str:
     rendered = yaml.dump(
         config,
@@ -247,42 +161,19 @@ def dump_config(config: dict[str, object]) -> str:
     return rendered
 
 
-def build_windows_single_config() -> str:
-    output = load_source()
-    provider_names = {"Sub"}
-    keep_proxy_providers(output, provider_names)
-    validate_references(output, provider_names)
-
-    rendered = dump_config(output)
-    if "Sub2" in rendered:
-        raise ValueError("generated Windows single-subscription config still references Sub2")
-    header = (
-        "# Repository artifact generated by scripts/build_router_config.py. Do not edit it by hand.\n"
-        "# Source of truth: mihomo/verge/config.yaml\n"
-        "# Windows single-subscription variant: only proxy provider Sub is retained.\n\n"
-    )
-    return header + rendered
-
-
-def build_router_config(subscription_count: int) -> str:
-    if subscription_count not in (1, 2):
-        raise ValueError("subscription_count must be 1 or 2")
-
+def build_router_config() -> str:
     source = load_source()
     output: dict[str, object] = {}
     for section in POLICY_SECTIONS:
         if section in source:
             output[section] = copy.deepcopy(source[section])
 
-    provider_names = {"Sub"} if subscription_count == 1 else {"Sub", "Sub2"}
-    keep_proxy_providers(output, provider_names)
-
+    provider_names = set(PROVIDER_PLACEHOLDERS)
     providers = output.get("proxy-providers")
     if not isinstance(providers, dict):
         raise ValueError("source config must contain a 'proxy-providers' mapping")
 
-    for name in provider_names:
-        placeholder = PROVIDER_PLACEHOLDERS[name]
+    for name, placeholder in PROVIDER_PLACEHOLDERS.items():
         provider = providers.get(name)
         if not isinstance(provider, dict):
             raise ValueError(f"proxy provider {name!r} must be a mapping")
@@ -291,6 +182,8 @@ def build_router_config(subscription_count: int) -> str:
     validate_references(output, provider_names)
 
     rendered = dump_config(output)
+    if "Sub2" in rendered:
+        raise ValueError("generated router template still references Sub2")
 
     header = (
         "# Generated by scripts/build_router_config.py. Do not edit by hand.\n"
@@ -311,32 +204,26 @@ def check_output(path: Path, expected: str) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Generate the Windows single-subscription config and ShellCrash policy templates."
+        description="Generate the ShellCrash single-subscription policy template."
     )
     parser.add_argument("--check", action="store_true", help="verify the generated file")
     args = parser.parse_args()
 
     try:
-        outputs = {
-            WINDOWS_SINGLE_OUTPUT_PATH: build_windows_single_config(),
-            ROUTER_DUAL_OUTPUT_PATH: build_router_config(2),
-            ROUTER_SINGLE_OUTPUT_PATH: build_router_config(1),
-        }
+        rendered = build_router_config()
     except (OSError, ValueError, yaml.YAMLError) as exc:
         print(f"Router config build failed: {exc}", file=sys.stderr)
         return 1
 
     if args.check:
-        results = [check_output(path, rendered) for path, rendered in outputs.items()]
-        return 0 if all(results) else 1
+        return 0 if check_output(ROUTER_OUTPUT_PATH, rendered) else 1
 
-    for path, rendered in outputs.items():
-        current = path.read_text(encoding="utf-8") if path.exists() else None
-        if current == rendered:
-            print(f"Generated file is already up to date: {path.relative_to(ROOT)}")
-            continue
-        path.write_text(rendered, encoding="utf-8")
-        print(f"Updated generated file: {path.relative_to(ROOT)}")
+    current = ROUTER_OUTPUT_PATH.read_text(encoding="utf-8") if ROUTER_OUTPUT_PATH.exists() else None
+    if current == rendered:
+        print(f"Generated file is already up to date: {ROUTER_OUTPUT_PATH.relative_to(ROOT)}")
+    else:
+        ROUTER_OUTPUT_PATH.write_text(rendered, encoding="utf-8")
+        print(f"Updated generated file: {ROUTER_OUTPUT_PATH.relative_to(ROOT)}")
     return 0
 
 

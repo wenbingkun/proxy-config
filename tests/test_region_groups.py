@@ -76,17 +76,16 @@ NO_REGION_SAMPLES = (
 
 
 US_GROUP = "🇺🇸 美国节点"
-US_SUB1_CHILD = "🇺🇸 美国 · Sub1自动"
-US_SUB2_CHILD = "🇺🇸 美国 · Sub2兜底"
+FORBIDDEN_US_CHILDREN = ("🇺🇸 美国 · Sub1自动", "🇺🇸 美国 · Sub2兜底")
 
 
 def load_clash_filters() -> dict[str, str]:
     data = yaml.safe_load(CLASH_CONFIG.read_text(encoding="utf-8")) or {}
     groups = data.get("proxy-groups", [])
     by_name = {group["name"]: group for group in groups if isinstance(group, dict) and "name" in group}
-    for forbidden in (US_SUB1_CHILD, US_SUB2_CHILD):
+    for forbidden in FORBIDDEN_US_CHILDREN:
         if forbidden in by_name:
-            raise AssertionError(f"Clash must not define nested US child group {forbidden!r}")
+            raise AssertionError(f"Clash must not define legacy US child group {forbidden!r}")
     filters = {
         name: by_name[name]["filter"]
         for name in REGION_GROUPS
@@ -102,7 +101,7 @@ def load_clash_filters() -> dict[str, str]:
         if name in by_name
     }
     expected_types = {
-        name: "fallback" if name == US_GROUP else "url-test"
+        name: "select" if name == US_GROUP else "url-test"
         for name in REGION_GROUPS
     }
     if group_types != expected_types:
@@ -113,7 +112,6 @@ def load_clash_filters() -> dict[str, str]:
 
 
 QX_BENCHMARK_SUFFIX = ", check-interval=180, tolerance=80"
-QX_SUB1_PREFIX = ", resource-tag-regex=^Sub$"
 
 
 def load_qx_filters() -> dict[str, str]:
@@ -121,23 +119,14 @@ def load_qx_filters() -> dict[str, str]:
     group_types: dict[str, str] = {}
     for line in QX_CONFIG.read_text(encoding="utf-8").splitlines():
         group_type, separator, rest = line.partition("=")
-        if not separator:
+        if not separator or ", server-tag-regex=" not in rest:
             continue
-        if ", server-tag-regex=" not in rest:
-            name, _, members_rest = rest.partition(", ")
-            if name == US_GROUP:
-                if not members_rest.startswith(f"{US_SUB1_CHILD}, {US_SUB2_CHILD}, img-url="):
-                    raise AssertionError(
-                        f"QX {US_GROUP} must reference {US_SUB1_CHILD} then {US_SUB2_CHILD}"
-                    )
-                group_types[US_GROUP] = group_type
-            continue
-        name_and_res, rest = rest.split(", server-tag-regex=", 1)
-        if name_and_res.endswith(QX_SUB1_PREFIX):
-            name = name_and_res.removesuffix(QX_SUB1_PREFIX)
-        else:
-            name = name_and_res
-        if name not in REGION_GROUPS and name != US_SUB1_CHILD:
+        name, rest = rest.split(", server-tag-regex=", 1)
+        if name in FORBIDDEN_US_CHILDREN:
+            raise AssertionError(f"QX must not define legacy US child group {name!r}")
+        if ", resource-tag-regex=" in name:
+            raise AssertionError(f"QX single-subscription group {name!r} must not pin resource-tag-regex")
+        if name not in REGION_GROUPS:
             continue
         regex, separator, _ = rest.rpartition(", img-url=")
         if not separator:
@@ -148,15 +137,8 @@ def load_qx_filters() -> dict[str, str]:
                     f"QX region group {name!r} must end with {QX_BENCHMARK_SUFFIX!r}"
                 )
             regex = regex.removesuffix(QX_BENCHMARK_SUFFIX)
-        if name == US_SUB1_CHILD:
-            if not name_and_res.endswith(QX_SUB1_PREFIX):
-                raise AssertionError(f"QX {US_SUB1_CHILD} must bind Sub via {QX_SUB1_PREFIX!r}")
-            filters[US_GROUP] = regex
-        else:
-            if not name_and_res.endswith(QX_SUB1_PREFIX):
-                raise AssertionError(f"QX region group {name!r} must bind Sub via {QX_SUB1_PREFIX!r}")
-            group_types[name] = group_type
-            filters[name] = regex
+        group_types[name] = group_type
+        filters[name] = regex
     missing = sorted(set(REGION_GROUPS) - set(filters))
     if missing:
         raise AssertionError(f"QX missing region filters: {missing}")
@@ -200,9 +182,7 @@ def main() -> int:
         path.read_text(encoding="utf-8")
         for path in (
             CLASH_CONFIG,
-            ROOT / "mihomo" / "verge" / "config-single.yaml",
             ROOT / "mihomo" / "shellcrash" / "config-router.template.yaml",
-            ROOT / "mihomo" / "shellcrash" / "config-router-single.template.yaml",
             QX_CONFIG,
             ROOT / "quantumultx" / "filter" / "repo.snippet",
             ROOT / "rules" / "local_rules.yaml",

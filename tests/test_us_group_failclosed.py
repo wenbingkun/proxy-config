@@ -1,107 +1,27 @@
 #!/usr/bin/env python3
-"""Offline regression contracts for US single-layer fallback fail-closed (REJECT),
-Sub2 strict isolation, high-multiplier exclusion regex, and AI group/rule guards.
+"""Offline regression contracts for single-subscription Mihomo configs,
+US select fail-closed (REJECT), health-check tuning, explicit GLOBAL, and AI group/rule guards.
 """
 from __future__ import annotations
 
 import copy
-import re
-import sys
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-import build_router_config  # noqa: E402
 
 MIHOMO_CONFIGS = (
-    ("mihomo/verge/config.yaml", True),
-    ("mihomo/verge/config-single.yaml", False),
-    ("mihomo/shellcrash/config-router.template.yaml", True),
-    ("mihomo/shellcrash/config-router-single.template.yaml", False),
+    "mihomo/verge/config.yaml",
+    "mihomo/shellcrash/config-router.template.yaml",
 )
 
 US_GROUP = "🇺🇸 美国节点"
-US_SUB1_CHILD = "🇺🇸 美国 · Sub1自动"
-US_SUB2_CHILD = "🇺🇸 美国 · Sub2兜底"
+FORBIDDEN_US_CHILDREN = ("🇺🇸 美国 · Sub1自动", "🇺🇸 美国 · Sub2兜底")
 GLOBAL_GROUP = "GLOBAL"
 AI_GROUP = "🤖 人工智能"
 EXPECTED_TEST_URL = "https://www.gstatic.com/generate_204"
 EXPECTED_US_FILTER = r"(?i)美国|美國|(^|[^a-z])(us|usa|united ?states)([^a-z]|$)"
-EXPECTED_HIGH_MULTIPLIER_RE = (
-    r"(?:(?:^|[^0-9０-９.．])[0０]*(?:[2-9２-９][0-9０-９]*(?:[.．][0-9０-９]+)?"
-    r"|[1１][0-9０-９]+(?:[.．][0-9０-９]+)?|[1１][.．][0０]*[1-9１-９][0-9０-９]*)"
-    r"\s*(?:[xXｘＸ×](?:[^m]|m(?:[^l]|$)|$)|倍)"
-    r"|(?:^|[^A-Za-z0-9０-９])(?:×\s*[0０]*(?:[2-9２-９][0-9０-９]*(?:[.．][0-9０-９]+)?"
-    r"|[1１][0-9０-９]+(?:[.．][0-9０-９]+)?|[1１][.．][0０]*[1-9１-９][0-9０-９]*)(?:[^0-9０-９]|$)"
-    r"|[xXｘＸ]\s*[0０]*(?:[2-9２-９](?:[.．][0-9０-９]+)?"
-    r"|[1１][.．][0０]*[1-9１-９][0-9０-９]*|[1-579１-５７９][0-9０-９](?:[.．][0-9０-９]+)?"
-    r"|[6６][0-35-9０-３５-９](?:[.．][0-9０-９]+)?|[8８][0-57-9０-５７-９](?:[.．][0-9０-９]+)?"
-    r"|(?:[6６][4４]|[8８][6６])[.．][0-9０-９]+|[1-9１-９][0-9０-９][0-9０-９]+(?:[.．][0-9０-９]+)?)(?:[^0-9０-９]|$)"
-    r"|[xXｘＸ]\s*[0０]*(?:[6６][4４]|[8８][6６])(?:[-_]?(?:[A-AC-Za-ac-z]|[Bb](?:[^Ii]|$)|[Bb][Ii](?:[^Tt]|$)))))"
-)
-HIGH_MULTIPLIER_POSITIVES = (
-    "[Sub2]🇺🇸 美国-檀香山丨3x US",
-    "[Sub2]🇺🇸 美国-圣何塞丨5x US",
-    "[Sub2]🇺🇸 美国-家宽 05丨5x US",
-    "[Sub2]🇺🇸 美国-星链丨10x US",
-    "US Node 1.5x",
-    "US Node 1.05x",
-    "US Node 2x",
-    "US Node 12X",
-    "US Node 3×",
-    "US Node 5倍",
-    "美国 x2",
-    "美国 ×2",
-    "美国 x1.5",
-    "美国 x10",
-    "美国 x30",
-    "美国 X50",
-    "美国 x100",
-    "美国 x30USA",
-    "美国 x30usa",
-    "美国 x64usa",
-    "美国 x64USA",
-    "美国 x64-usa",
-    "美国 x64_usa",
-    "美国 x86us",
-    "美国 x86-us",
-    "美国 x64.5",
-    "美国 ×64",
-    "美国 64x",
-    "美国 2.5XUSA",
-    "美国 2.5xusa",
-    "美国 2.5xunitedstates",
-    "美国 3xus",
-    "美国 02x",
-    "美国 01.5x",
-    "美国 ２x",
-    "美国 １．５倍",
-)
-HIGH_MULTIPLIER_NEGATIVES = (
-    "[Sub1]🇭🇰 香港 03 [0.3X]",
-    "[Sub1]🇨🇳 台湾 01 [0.3X]",
-    "[Sub1]🇺🇸 美国 02",
-    "[Sub1]🇺🇸 美国 14 家宽",
-    "[Sub2]🇺🇸 美国-洛杉矶 04丨1x US",
-    "US Node 0.25x",
-    "US Node 0.5倍",
-    "US Node 1.0x",
-    "US Node 1X",
-    "US Node 01x",
-    "US Node 01.0x",
-    "US Node x1",
-    "US Node x0.5",
-    "US Node x86",
-    "US Node x64",
-    "US Node X86",
-    "US Node X64",
-    "US Node x86_64",
-    "US Node x64-bit",
-    "US LAX02",
-    "US 2xml",
-)
 EXPECTED_AI_PROXIES = [
     "🇺🇸 美国节点",
     "🇯🇵 日本节点",
@@ -157,21 +77,22 @@ EXPECTED_BASE_GROUP_ORDER = [
     "🏝️ 大洋洲节点",
     "🌍 非洲节点",
 ]
-NON_US_SUB1_USE_GROUPS = {
-    "🚀 手动切换",
-    "♻️ 自动选择",
-    "🌐 故障转移",
-    "🇭🇰 香港节点",
-    "🇨🇳 台湾节点",
-    "🇯🇵 日本节点",
-    "🇰🇷 韩国节点",
-    "🇸🇬 狮城节点",
-    "🌏 东南亚节点",
-    "🌏 亚洲其他节点",
-    "🇪🇺 欧洲节点",
-    "🌎 美洲节点",
-    "🏝️ 大洋洲节点",
-    "🌍 非洲节点",
+EXPECTED_SUB_USE_GROUP_TYPES = {
+    "🚀 手动切换": "select",
+    "♻️ 自动选择": "url-test",
+    "🌐 故障转移": "fallback",
+    "🇭🇰 香港节点": "url-test",
+    "🇨🇳 台湾节点": "url-test",
+    "🇯🇵 日本节点": "url-test",
+    "🇰🇷 韩国节点": "url-test",
+    "🇺🇸 美国节点": "select",
+    "🇸🇬 狮城节点": "url-test",
+    "🌏 东南亚节点": "url-test",
+    "🌏 亚洲其他节点": "url-test",
+    "🇪🇺 欧洲节点": "url-test",
+    "🌎 美洲节点": "url-test",
+    "🏝️ 大洋洲节点": "url-test",
+    "🌍 非洲节点": "url-test",
 }
 
 
@@ -192,10 +113,13 @@ def assert_auto_probe_fields(group: dict, label: str, *, expect_tolerance: bool)
             raise AssertionError(f"{label}: {name} expected {key}={want!r}, got {group.get(key)!r}")
 
 
-def assert_us_failclosed_contract(data: dict, is_dual: bool, label: str) -> None:
+def assert_us_failclosed_contract(data: dict, label: str) -> None:
     providers = data.get("proxy-providers")
     if not isinstance(providers, dict):
         raise AssertionError(f"{label}: missing proxy-providers mapping")
+
+    if set(providers) != {"Sub"}:
+        raise AssertionError(f"{label}: single-subscription config must define only 'Sub', got {sorted(providers)}")
 
     sub1 = providers.get("Sub")
     if not isinstance(sub1, dict):
@@ -206,29 +130,6 @@ def assert_us_failclosed_contract(data: dict, is_dual: bool, label: str) -> None
             f"{label}: Sub health-check must delegate scheduling to lazy 180s groups while pinning timeout=3000: "
             f"{sub1.get('health-check')!r} != {expected_provider_hc!r}"
         )
-
-    if is_dual:
-        sub2 = providers.get("Sub2")
-        if not isinstance(sub2, dict):
-            raise AssertionError(f"{label}: missing Sub2 provider")
-        if sub2.get("health-check") != expected_provider_hc:
-            raise AssertionError(
-                f"{label}: Sub2 provider health-check must disable bulk probing and pin timeout=3000, "
-                f"got {sub2.get('health-check')!r}"
-            )
-        sub2_excl = sub2.get("exclude-filter") or ""
-        if EXPECTED_HIGH_MULTIPLIER_RE not in sub2_excl:
-            raise AssertionError(f"{label}: Sub2 provider exclude-filter must exclude high-multiplier nodes")
-        sub2_excl_re = re.compile(sub2_excl)
-        for sample in HIGH_MULTIPLIER_POSITIVES + ("剩余流量：100GB", "套餐到期：2026-12-31"):
-            if not sub2_excl_re.search(sample):
-                raise AssertionError(f"{label}: Sub2 provider exclude-filter missed {sample!r}")
-        for sample in HIGH_MULTIPLIER_NEGATIVES:
-            if sub2_excl_re.search(sample):
-                raise AssertionError(f"{label}: Sub2 provider exclude-filter falsely matched {sample!r}")
-    else:
-        if "Sub2" in providers:
-            raise AssertionError(f"{label}: single-subscription config must not define Sub2 provider")
 
     groups = data.get("proxy-groups")
     if not isinstance(groups, list):
@@ -249,49 +150,46 @@ def assert_us_failclosed_contract(data: dict, is_dual: bool, label: str) -> None
     if "use" in global_group:
         raise AssertionError(f"{label}: {GLOBAL_GROUP} must not reference providers via 'use'")
 
-    # 1. Single-layer US fallback group contract (Sub primary -> Sub2 1x backup in dual mode; static REJECT fail-closed).
-    # Never nest a url-test(proxies=[REJECT]) child inside fallback: Mihomo v1.19.31 locks the child onto REJECT on cold start.
-    for forbidden_child in (US_SUB1_CHILD, US_SUB2_CHILD):
+    # 1. Single-subscription US select group contract with static REJECT fail-closed.
+    for forbidden_child in FORBIDDEN_US_CHILDREN:
         if forbidden_child in by_name:
-            raise AssertionError(
-                f"{label}: forbidden nested US child group {forbidden_child!r} found (breaks cold start)"
-            )
+            raise AssertionError(f"{label}: forbidden legacy US child group {forbidden_child!r} found")
     us = by_name[US_GROUP]
-    if us.get("type") != "fallback":
-        raise AssertionError(f"{label}: {US_GROUP} type must be 'fallback', got {us.get('type')!r}")
+    if us.get("type") != "select":
+        raise AssertionError(f"{label}: {US_GROUP} type must be 'select', got {us.get('type')!r}")
     if us.get("proxies") != ["REJECT"]:
         raise AssertionError(
             f"{label}: {US_GROUP} must set static proxies=['REJECT'] only, got {us.get('proxies')!r}"
         )
-    expected_us_use = ["Sub", "Sub2"] if is_dual else ["Sub"]
-    if us.get("use") != expected_us_use:
-        raise AssertionError(
-            f"{label}: {US_GROUP} use mismatch: {us.get('use')!r} != {expected_us_use!r}"
-        )
+    if us.get("use") != ["Sub"]:
+        raise AssertionError(f"{label}: {US_GROUP} must use ['Sub'] only, got {us.get('use')!r}")
     if us.get("filter") != EXPECTED_US_FILTER:
         raise AssertionError(f"{label}: {US_GROUP} filter regex changed")
-    assert_auto_probe_fields(us, label, expect_tolerance=False)
+    for probe_key in ("url", "expected-status", "interval", "timeout", "tolerance", "max-failed-times", "lazy"):
+        if probe_key in us:
+            raise AssertionError(f"{label}: select group {US_GROUP} must not set probe key {probe_key!r}")
 
-    # 2. Sub2 strict isolation & probe tuning across all non-US provider groups
+    # 2. Single-provider & probe tuning checks across all groups
     for g in groups:
         gname = g["name"]
         for implicit_key in ("include-all", "include-all-proxies", "include-all-providers"):
             if g.get(implicit_key):
-                raise AssertionError(
-                    f"{label}: {gname!r} must not set {implicit_key} (could implicitly pull Sub2)"
-                )
+                raise AssertionError(f"{label}: {gname!r} must not set {implicit_key}")
         use = g.get("use") or []
-        if gname == US_GROUP:
-            continue
-        if "Sub2" in use:
-            raise AssertionError(f"{label}: Sub2 leaked into non-US group {gname!r}: use={use!r}")
-        if gname in NON_US_SUB1_USE_GROUPS:
+        if gname in EXPECTED_SUB_USE_GROUP_TYPES:
             if use != ["Sub"]:
                 raise AssertionError(f"{label}: {gname} must use ['Sub'] only, got {use!r}")
-            if g.get("type") == "url-test":
+            expected_type = EXPECTED_SUB_USE_GROUP_TYPES[gname]
+            if g.get("type") != expected_type:
+                raise AssertionError(
+                    f"{label}: {gname} expected type={expected_type!r}, got {g.get('type')!r}"
+                )
+            if expected_type == "url-test":
                 assert_auto_probe_fields(g, label, expect_tolerance=True)
-            elif g.get("type") == "fallback":
+            elif expected_type == "fallback":
                 assert_auto_probe_fields(g, label, expect_tolerance=False)
+        elif use:
+            raise AssertionError(f"{label}: non-provider group {gname!r} must not set use={use!r}")
 
     # 3. Consumer boundary check (exact 12 business direct consumers, 0 indirect, 0 rules referencing US directly)
     business_groups = [g for g in groups if g["name"] != GLOBAL_GROUP]
@@ -307,12 +205,12 @@ def assert_us_failclosed_contract(data: dict, is_dual: bool, label: str) -> None
         raise AssertionError(f"{label}: unexpected indirect {US_GROUP} consumers: {indirect}")
     rules = data.get("rules") or []
     us_rules = [
-        r for r in rules if isinstance(r, str) and any(n in r for n in (US_GROUP, US_SUB1_CHILD, US_SUB2_CHILD))
+        r for r in rules if isinstance(r, str) and any(n in r for n in (US_GROUP, *FORBIDDEN_US_CHILDREN))
     ]
     if us_rules:
         raise AssertionError(f"{label}: unexpected rule directly referencing US group: {us_rules}")
 
-    # 5. AI group options and AI rule order remain intact
+    # 4. AI group options and AI rule order remain intact
     ai = by_name[AI_GROUP]
     if ai.get("type") != "select" or ai.get("proxies") != EXPECTED_AI_PROXIES:
         raise AssertionError(f"{label}: {AI_GROUP} options/order must stay unchanged: {ai}")
@@ -336,34 +234,23 @@ def assert_us_failclosed_contract(data: dict, is_dual: bool, label: str) -> None
         raise AssertionError(f"{label}: Anthropic rule must not be moved ahead of AdGuard")
 
 
-def assert_high_multiplier_regex() -> None:
-    if "," in EXPECTED_HIGH_MULTIPLIER_RE:
-        raise AssertionError("high-multiplier regex must not contain bare commas (breaks QX policy parsing)")
-    pattern = re.compile(EXPECTED_HIGH_MULTIPLIER_RE)
-    for sample in HIGH_MULTIPLIER_POSITIVES:
-        if not pattern.search(sample):
-            raise AssertionError(f"high-multiplier regex failed to match {sample!r}")
-    for sample in HIGH_MULTIPLIER_NEGATIVES:
-        if pattern.search(sample):
-            raise AssertionError(f"high-multiplier regex falsely matched {sample!r}")
-
-
-def assert_mutation_rejected(data: dict, is_dual: bool, name: str, mutate) -> None:
+def assert_mutation_rejected(data: dict, name: str, mutate) -> None:
     mutated = copy.deepcopy(data)
     mutate(mutated)
     try:
-        assert_us_failclosed_contract(mutated, is_dual, f"mutation:{name}")
+        assert_us_failclosed_contract(mutated, f"mutation:{name}")
     except AssertionError:
         return
     raise AssertionError(f"negative mutation {name!r} was not caught")
 
 
 def main() -> int:
-    assert_high_multiplier_regex()
-
-    for rel_path, is_dual in MIHOMO_CONFIGS:
-        data = yaml.safe_load((ROOT / rel_path).read_text(encoding="utf-8"))
-        assert_us_failclosed_contract(data, is_dual, rel_path)
+    for rel_path in MIHOMO_CONFIGS:
+        raw = (ROOT / rel_path).read_text(encoding="utf-8")
+        if "Sub2" in raw:
+            raise AssertionError(f"{rel_path}: unexpected Sub2 reference in single-subscription config")
+        data = yaml.safe_load(raw)
+        assert_us_failclosed_contract(data, rel_path)
 
     # Negative mutation tests against the source config
     source = yaml.safe_load((ROOT / "mihomo/verge/config.yaml").read_text(encoding="utf-8"))
@@ -374,17 +261,14 @@ def main() -> int:
     def add_direct_to_us(cfg: dict) -> None:
         next(g for g in cfg["proxy-groups"] if g["name"] == US_GROUP)["proxies"] = ["REJECT", "DIRECT"]
 
-    def flip_us_priority(cfg: dict) -> None:
-        next(g for g in cfg["proxy-groups"] if g["name"] == US_GROUP)["use"] = ["Sub2", "Sub"]
+    def convert_us_to_fallback(cfg: dict) -> None:
+        next(g for g in cfg["proxy-groups"] if g["name"] == US_GROUP)["type"] = "fallback"
 
     def convert_us_to_url_test(cfg: dict) -> None:
         next(g for g in cfg["proxy-groups"] if g["name"] == US_GROUP)["type"] = "url-test"
 
-    def leak_sub2_to_hk(cfg: dict) -> None:
-        next(g for g in cfg["proxy-groups"] if g["name"] == "🇭🇰 香港节点")["use"] = ["Sub", "Sub2"]
-
-    def drop_sub2_multiplier_exclude(cfg: dict) -> None:
-        cfg["proxy-providers"]["Sub2"]["exclude-filter"] = "(?i)剩余|到期"
+    def add_sub2_provider(cfg: dict) -> None:
+        cfg["proxy-providers"]["Sub2"] = copy.deepcopy(cfg["proxy-providers"]["Sub"])
 
     def narrow_ai_group(cfg: dict) -> None:
         next(g for g in cfg["proxy-groups"] if g["name"] == AI_GROUP)["proxies"] = [US_GROUP]
@@ -397,45 +281,44 @@ def main() -> int:
     def add_include_all_providers_to_hk(cfg: dict) -> None:
         next(g for g in cfg["proxy-groups"] if g["name"] == "🇭🇰 香港节点")["include-all-providers"] = True
 
-    def leak_sub2_into_global(cfg: dict) -> None:
-        next(g for g in cfg["proxy-groups"] if g["name"] == GLOBAL_GROUP)["use"] = ["Sub2"]
+    def add_use_to_global(cfg: dict) -> None:
+        next(g for g in cfg["proxy-groups"] if g["name"] == GLOBAL_GROUP)["use"] = ["Sub"]
 
-    def drop_sub2_timeout(cfg: dict) -> None:
-        cfg["proxy-providers"]["Sub2"]["health-check"] = {"enable": False}
+    def drop_sub_timeout(cfg: dict) -> None:
+        cfg["proxy-providers"]["Sub"]["health-check"] = {"enable": False}
+
+    def downgrade_auto_to_select(cfg: dict) -> None:
+        g = next(g for g in cfg["proxy-groups"] if g["name"] == "♻️ 自动选择")
+        g["type"] = "select"
+        for key in ("url", "expected-status", "interval", "timeout", "tolerance", "max-failed-times", "lazy"):
+            g.pop(key, None)
+
+    def downgrade_fallback_to_select(cfg: dict) -> None:
+        g = next(g for g in cfg["proxy-groups"] if g["name"] == "🌐 故障转移")
+        g["type"] = "select"
+        for key in ("url", "expected-status", "interval", "timeout", "max-failed-times", "lazy"):
+            g.pop(key, None)
 
     mutations = (
         ("remove-us-reject", remove_us_reject),
         ("add-direct-to-us", add_direct_to_us),
-        ("flip-us-priority", flip_us_priority),
+        ("convert-us-to-fallback", convert_us_to_fallback),
         ("convert-us-to-url-test", convert_us_to_url_test),
-        ("leak-sub2-to-hk", leak_sub2_to_hk),
-        ("drop-sub2-multiplier-exclude", drop_sub2_multiplier_exclude),
+        ("add-sub2-provider", add_sub2_provider),
         ("narrow-ai-group", narrow_ai_group),
         ("move-anthropic-front", move_anthropic_front),
         ("include-all-providers-hk", add_include_all_providers_to_hk),
-        ("leak-sub2-global", leak_sub2_into_global),
-        ("drop-sub2-timeout", drop_sub2_timeout),
+        ("add-use-global", add_use_to_global),
+        ("drop-sub-timeout", drop_sub_timeout),
+        ("downgrade-auto-to-select", downgrade_auto_to_select),
+        ("downgrade-fallback-to-select", downgrade_fallback_to_select),
     )
     for mut_name, fn in mutations:
-        assert_mutation_rejected(source, True, mut_name, fn)
-
-    # build_router_config.keep_proxy_providers must raise ValueError (not TypeError) on malformed non-string items.
-    for bad_field, bad_val in (("use", [{"malformed": "Sub2"}]), ("proxies", [{"malformed": "US"}])):
-        malformed = {
-            "proxy-providers": {"Sub": {"type": "http"}, "Sub2": {"type": "http"}},
-            "proxy-groups": [{"name": "G", "type": "select", bad_field: bad_val}],
-        }
-        try:
-            build_router_config.keep_proxy_providers(malformed, {"Sub"})
-        except ValueError:
-            pass
-        else:
-            raise AssertionError(f"keep_proxy_providers did not reject malformed {bad_field!r} with ValueError")
+        assert_mutation_rejected(source, mut_name, fn)
 
     print(
-        "US group fail-closed & Sub2 isolation contract passed: 4 Mihomo configs, 12 direct consumers, "
-        f"explicit GLOBAL, {len(HIGH_MULTIPLIER_POSITIVES)}+{len(HIGH_MULTIPLIER_NEGATIVES)} multiplier regex samples "
-        f"and {len(mutations)} negative mutations."
+        f"US group fail-closed & single-subscription contract passed: {len(MIHOMO_CONFIGS)} Mihomo configs, "
+        f"12 direct consumers, explicit GLOBAL and {len(mutations)} negative mutations."
     )
     return 0
 

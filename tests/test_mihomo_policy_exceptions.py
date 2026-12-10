@@ -47,8 +47,8 @@ def main():
         'visualstudio.com': 'Ⓜ️ 微软服务', 'evil-pancakeswap.example': '🛡️ 安全防护',
         'bank.test': 'DIRECT', 'broker.test': '🇭🇰 香港节点', 'printer.local': 'DIRECT',
     }
-    for file in ('mihomo/verge/config.yaml', 'mihomo/verge/config-single.yaml',
-                 'mihomo/shellcrash/config-router.template.yaml', 'mihomo/shellcrash/config-router-single.template.yaml'):
+    for file in ('mihomo/verge/config.yaml',
+                 'mihomo/shellcrash/config-router.template.yaml'):
         rules = yaml.safe_load((ROOT / file).read_text())['rules']
         assert {host: first_policy(rules, host) for host in expected} == expected, file
         # Removing each exception must reproduce the original wrong policy.

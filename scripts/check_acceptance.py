@@ -84,7 +84,8 @@ def check_architecture(failures: list[str]) -> None:
         fail("mihomo/verge/config.yaml not found", failures)
     else:
         try:
-            data = yaml.safe_load(clash_config.read_text(encoding="utf-8")) or {}
+            raw = clash_config.read_text(encoding="utf-8")
+            data = yaml.safe_load(raw) or {}
             providers = data.get("rule-providers")
             if not isinstance(providers, dict) or len(providers) == 0:
                 fail("mihomo/verge/config.yaml: 'rule-providers' missing or empty", failures)
@@ -95,25 +96,12 @@ def check_architecture(failures: list[str]) -> None:
             ):
                 fail("mihomo/verge/config.yaml: contains a superseded duplicate rule provider", failures)
             proxy_providers = data.get("proxy-providers")
-            if not isinstance(proxy_providers, dict) or set(proxy_providers) != {"Sub", "Sub2"}:
-                fail("mihomo/verge/config.yaml: expected dual proxy providers Sub and Sub2", failures)
+            if not isinstance(proxy_providers, dict) or set(proxy_providers) != {"Sub"}:
+                fail("mihomo/verge/config.yaml: expected single proxy provider Sub", failures)
+            if "Sub2" in raw:
+                fail("mihomo/verge/config.yaml: contains residual Sub2 reference", failures)
         except yaml.YAMLError as exc:
             fail(f"mihomo/verge/config.yaml: YAML parse error: {exc}", failures)
-
-    single_config = ROOT / "mihomo" / "verge" / "config-single.yaml"
-    if not single_config.exists():
-        fail("mihomo/verge/config-single.yaml not found", failures)
-    else:
-        try:
-            raw = single_config.read_text(encoding="utf-8")
-            data = yaml.safe_load(raw) or {}
-            proxy_providers = data.get("proxy-providers")
-            if not isinstance(proxy_providers, dict) or set(proxy_providers) != {"Sub"}:
-                fail("mihomo/verge/config-single.yaml: expected only proxy provider Sub", failures)
-            if "Sub2" in raw:
-                fail("mihomo/verge/config-single.yaml: contains residual Sub2 reference", failures)
-        except yaml.YAMLError as exc:
-            fail(f"mihomo/verge/config-single.yaml: YAML parse error: {exc}", failures)
 
     # bootstrap.example.conf has [filter_remote] and [mitm] sections
     bootstrap = ROOT / "quantumultx" / "bootstrap.example.conf"

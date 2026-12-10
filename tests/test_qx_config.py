@@ -126,16 +126,14 @@ def check(failures: list[str]) -> dict[str, list[str]]:
     if general_map.get("server_check_timeout") != "3000":
         failures.append("QX [general] server_check_timeout must be 3000")
 
-    # 6. Sub2 isolation and two-tier US fallback contract.
-    us_children = ["🇺🇸 美国 · Sub1自动", "🇺🇸 美国 · Sub2兜底"]
+    # 6. Single-subscription US static group contract (no legacy Sub1/Sub2 children or resource-tag-regex pins).
     non_ssid = [(kind, name, members) for kind, name, members in policies if kind != "ssid"]
-    if [name for _, name, _ in non_ssid[-2:]] != us_children:
-        failures.append(
-            f"QX US fallback child groups {us_children} must sit immediately before ssid wrappers"
-        )
-    us_entry = next((p for p in non_ssid if p[1] == "🇺🇸 美国节点"), None)
-    if us_entry != ("static", "🇺🇸 美国节点", us_children):
-        failures.append(f"QX 🇺🇸 美国节点 must be static over {us_children}, got {us_entry}")
+    for legacy_child in ("🇺🇸 美国 · Sub1自动", "🇺🇸 美国 · Sub2兜底"):
+        if any(name == legacy_child for _, name, _ in non_ssid):
+            failures.append(f"QX must not define legacy US child group {legacy_child!r}")
+    us_line = next((l for l in sec["policy"] if l.startswith("static=🇺🇸 美国节点, ")), None)
+    if not us_line or "server-tag-regex=" not in us_line:
+        failures.append("QX 🇺🇸 美国节点 must be a direct static group with server-tag-regex=")
     for line in sec["policy"]:
         kind, _, rest = line.partition("=")
         if kind == "ssid" or "server-tag-regex=" not in rest:
@@ -143,53 +141,8 @@ def check(failures: list[str]) -> dict[str, list[str]]:
         parts = [p.strip() for p in rest.split(", ")]
         name = parts[0]
         opts = {p.split("=", 1)[0]: p.split("=", 1)[1] for p in parts[1:] if "=" in p}
-        want_res = "^Sub2$" if name == "🇺🇸 美国 · Sub2兜底" else "^Sub$"
-        if opts.get("resource-tag-regex") != want_res:
-            failures.append(f"QX {name!r}: resource-tag-regex must be {want_res!r}, got {opts.get('resource-tag-regex')!r}")
-        if name == "🇺🇸 美国 · Sub2兜底":
-            rx = opts.get("server-tag-regex", "")
-            if "," in rx:
-                failures.append("QX 🇺🇸 美国 · Sub2兜底 server-tag-regex must not contain commas")
-            pat = re.compile(rx)
-            for sample in (
-                "[Sub2]🇺🇸 美国-洛杉矶 04丨1x US",
-                "[Sub2]🇺🇸 美国-西雅图丨1x US",
-                "US Node 0.3X",
-                "US Node 01x",
-                "US LAX02",
-                "US Node x86",
-                "US Node x64",
-                "US Node X86",
-                "US Node X64",
-                "US Node x86_64",
-                "US Node x64-bit",
-            ):
-                if not pat.search(sample):
-                    failures.append(f"QX 🇺🇸 美国 · Sub2兜底 regex missed valid 1x US node: {sample!r}")
-            for sample in (
-                "[Sub2]🇺🇸 美国-檀香山丨3x US",
-                "[Sub2]🇺🇸 美国-家宽 05丨5x US",
-                "[Sub2]🇺🇸 美国-星链丨10x US",
-                "美国 x2",
-                "美国 ×2",
-                "美国 x30",
-                "美国 X50",
-                "美国 x100",
-                "美国 x30USA",
-                "美国 x30usa",
-                "美国 x64usa",
-                "美国 x64-usa",
-                "美国 x64_usa",
-                "美国 x86-us",
-                "美国 2.5XUSA",
-                "美国 2.5xusa",
-                "美国 2.5xunitedstates",
-                "美国 3xus",
-                "美国 02x",
-                "美国 ２x",
-            ):
-                if pat.search(sample):
-                    failures.append(f"QX 🇺🇸 美国 · Sub2兜底 regex failed to exclude high-multiplier node: {sample!r}")
+        if "resource-tag-regex" in opts:
+            failures.append(f"QX {name!r}: single-subscription policy must not pin resource-tag-regex")
     if not any(line.rstrip().endswith("enabled=true") for line in sec["rewrite_remote"]):
         failures.append("QX [rewrite_remote] has no enabled rewrite")
     siri_lines = [l for l in sec["rewrite_remote"] if "iRingo.Siri.snippet" in l]

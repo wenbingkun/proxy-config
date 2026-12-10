@@ -57,9 +57,7 @@ EXPECTED_PROCESS_RULES = [
 
 MIHOMO_CONFIGS = (
     ROOT / "mihomo" / "verge" / "config.yaml",
-    ROOT / "mihomo" / "verge" / "config-single.yaml",
     ROOT / "mihomo" / "shellcrash" / "config-router.template.yaml",
-    ROOT / "mihomo" / "shellcrash" / "config-router-single.template.yaml",
 )
 
 # Minimal upstream Game overlap fixture to test priority and exclusions offline.
@@ -280,7 +278,7 @@ def main() -> int:
     print(
         f"Steam policy tests passed: {len(all_steam)} Steam CDN rules "
         f"({len(EXPECTED_STEAM_SUFFIXES)} suffix + {len(EXPECTED_STEAM_DOMAINS)} exact), "
-        f"4 Mihomo configs, 3 mutations, and {len(other_downloads)} non-Steam download rules."
+        f"{len(MIHOMO_CONFIGS)} Mihomo configs, 3 mutations, and {len(other_downloads)} non-Steam download rules."
     )
     return 0
 

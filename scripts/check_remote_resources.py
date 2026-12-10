@@ -105,7 +105,7 @@ QX_SHARED_CDN_SAFE = {
 }
 QX_SHARED_CDN_IP = {"IP-CIDR", "IP-CIDR6", "IP6-CIDR", "IP-ASN", "GEOIP"}
 SHELL_TEMPLATE_RE = re.compile(
-    r"^DEFAULT_(?:DUAL|SINGLE)_TEMPLATE_URL=['\"](?P<url>https?://[^'\"]+)['\"]$",
+    r"^DEFAULT_TEMPLATE_URL=['\"](?P<url>https?://[^'\"]+)['\"]$",
     re.MULTILINE,
 )
 PLACEHOLDER_HOSTS = {"example.com", "your-provider.example", "proxy-config.invalid"}
