@@ -13,9 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from build_rules import HOME_AUTO_SUFFIX, home_auto, load_manifest  # noqa: E402
 CONFIG_PATHS = (
     ROOT / "mihomo" / "verge" / "config.yaml",
-    ROOT / "mihomo" / "verge" / "config-single.yaml",
     ROOT / "mihomo" / "shellcrash" / "config-router.template.yaml",
-    ROOT / "mihomo" / "shellcrash" / "config-router-single.template.yaml",
 )
 
 DOMAIN_ONLY_PROVIDERS = {

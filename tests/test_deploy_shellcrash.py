@@ -11,7 +11,6 @@ import signal
 import stat
 import subprocess
 import tempfile
-import time
 from pathlib import Path
 
 
@@ -31,6 +30,20 @@ proxy-providers:
   Sub:
     type: http
     url: "https://example.com/__SUB_URL_1__"
+proxy-groups:
+  - name: PROXY
+    type: select
+    use:
+      - Sub
+rules:
+  - MATCH,DIRECT
+"""
+
+LEGACY_DUAL_TEMPLATE = """\
+proxy-providers:
+  Sub:
+    type: http
+    url: "https://example.com/__SUB_URL_1__"
   Sub2:
     type: http
     url: "https://example.com/__SUB_URL_2__"
@@ -40,20 +53,6 @@ proxy-groups:
     use:
       - Sub
       - Sub2
-rules:
-  - MATCH,DIRECT
-"""
-
-SINGLE_TEMPLATE = """\
-proxy-providers:
-  Sub:
-    type: http
-    url: "https://example.com/__SUB_URL_1__"
-proxy-groups:
-  - name: PROXY
-    type: select
-    use:
-      - Sub
 rules:
   - MATCH,DIRECT
 """
@@ -69,25 +68,24 @@ def write_env(
     shellcrash_dir: Path,
     template_name: str,
     provider_url_1: str = TEST_PROVIDER_URL_1,
-    provider_url_2: str = TEST_PROVIDER_URL_2,
+    provider_url_2: str = "",
     mihomo_bin: Path | None = None,
     template_url: str | None = None,
     skip_process_check: str | None = "1",
     template_sha256: str | None = None,
     startup_wait: str = "0",
     provider_wait: str = "0",
-    reconcile_wait: str = "0",
     tmp_root: Path | None = None,
 ) -> None:
     values = {
         "SHELLCRASH_DIR": str(shellcrash_dir),
         "TEMPLATE_URL": template_url or f"https://fixture.invalid/{template_name}",
         "SUB_URL_1": provider_url_1,
-        "SUB_URL_2": provider_url_2,
         "SHELLCRASH_STARTUP_WAIT": startup_wait,
         "SHELLCRASH_PROVIDER_WAIT": provider_wait,
-        "SHELLCRASH_RECONCILE_WAIT": reconcile_wait,
     }
+    if provider_url_2:
+        values["SUB_URL_2"] = provider_url_2
     if skip_process_check is not None:
         values["SHELLCRASH_SKIP_PROCESS_CHECK"] = skip_process_check
     if mihomo_bin is not None:
@@ -178,10 +176,6 @@ output=''
 url=''
 connect_timeout=''
 max_time=''
-method='GET'
-config_file=''
-noproxy=''
-first_arg=${1:-}
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -o)
@@ -194,18 +188,6 @@ while [ "$#" -gt 0 ]; do
             ;;
         --max-time)
             max_time=$2
-            shift 2
-            ;;
-        --noproxy)
-            noproxy=$2
-            shift 2
-            ;;
-        -X)
-            method=$2
-            shift 2
-            ;;
-        -K)
-            config_file=$2
             shift 2
             ;;
         -*)
@@ -228,42 +210,6 @@ for limit in "$connect_timeout" "$max_time"; do
         exit 97
     fi
 done
-case "$url" in
-    http://127.0.0.1:*/proxies/*)
-        auth_line=''
-        if [ -n "$config_file" ] && [ -r "$config_file" ]; then
-            auth_line=$(cat "$config_file")
-        fi
-        printf 'first=%s noproxy=%s ct=%s mt=%s %s %s %s\\n' "$first_arg" "$noproxy" "$connect_timeout" "$max_time" "$method" "$url" "$auth_line" >>"$FAKE_HTTP_ROOT/controller_calls"
-        if [ "$method" = 'GET' ]; then
-            if [ -f "$FAKE_HTTP_ROOT/us_controller_sleep" ]; then
-                sleep "$(cat "$FAKE_HTTP_ROOT/us_controller_sleep")"
-            fi
-            if [ -f "$FAKE_HTTP_ROOT/us_controller_seq" ]; then
-                seq_idx=0
-                if [ -f "$FAKE_HTTP_ROOT/us_controller_seq_idx" ]; then
-                    seq_idx=$(cat "$FAKE_HTTP_ROOT/us_controller_seq_idx")
-                fi
-                seq_idx=$((seq_idx + 1))
-                printf '%s' "$seq_idx" >"$FAKE_HTTP_ROOT/us_controller_seq_idx"
-                step_line=$(sed -n "${seq_idx}p" "$FAKE_HTTP_ROOT/us_controller_seq")
-                if [ "$step_line" = 'FAIL' ]; then
-                    exit 7
-                fi
-                printf '%s' "$step_line" >"$output"
-                exit 0
-            fi
-            if [ -f "$FAKE_HTTP_ROOT/us_controller_final_state.json" ] && [ "$connect_timeout" = '1' ] && [ "$max_time" = '2' ]; then
-                cp "$FAKE_HTTP_ROOT/us_controller_final_state.json" "$output"
-                exit 0
-            fi
-            cp "$FAKE_HTTP_ROOT/us_controller_state.json" "$output"
-        else
-            : >"$output"
-        fi
-        exit 0
-        ;;
-esac
 printf '%s %s\\n' "$connect_timeout" "$max_time" >>"$FAKE_HTTP_ROOT/curl_limits"
 name=${url%%\\?*}
 name=${name##*/}
@@ -352,7 +298,7 @@ if [ "$action" = 'start' ] && [ ! -f "$root/provider_fetch_should_fail" ]; then
     cache_dir="$root/cache/proxy-providers"
     config="$root/yamls/config.yaml"
     mkdir -p "$cache_dir"
-    if grep -q '^  Sub:$' "$config" && [ ! -f "$cache_dir/sub.yaml" ]; then
+    if grep -Eq '^  Sub:[[:space:]]*$' "$config" && [ ! -f "$cache_dir/sub.yaml" ]; then
         if [ -f "$root/provider_fetch_body" ]; then
             cp "$root/provider_fetch_body" "$cache_dir/sub.yaml"
         elif [ -f "$root/provider_fetch_empty" ]; then
@@ -374,8 +320,79 @@ exit 0
         )
 
         (fixtures_dir / "good.yaml").write_text(TEMPLATE, encoding="utf-8")
-        (fixtures_dir / "single.yaml").write_text(
-            SINGLE_TEMPLATE, encoding="utf-8"
+        (fixtures_dir / "legacy-dual.yaml").write_text(
+            LEGACY_DUAL_TEMPLATE, encoding="utf-8"
+        )
+        (fixtures_dir / "prefilled-sub2.yaml").write_text(
+            LEGACY_DUAL_TEMPLATE.replace(
+                "https://example.com/__SUB_URL_2__",
+                "https://prefilled-sub2.invalid/sub",
+            ),
+            encoding="utf-8",
+        )
+        (fixtures_dir / "misplaced-placeholder.yaml").write_text(
+            TEMPLATE.replace(
+                'url: "https://example.com/__SUB_URL_1__"',
+                'url: "https://hardcoded-sub1.invalid/sub"\n    note: "https://example.com/__SUB_URL_1__"',
+            ),
+            encoding="utf-8",
+        )
+        (fixtures_dir / "nested-url-placeholder.yaml").write_text(
+            TEMPLATE.replace(
+                'url: "https://example.com/__SUB_URL_1__"',
+                'health-check:\n      enable: false\n      url: "https://example.com/__SUB_URL_1__"\n    url: "https://hardcoded-sub1.invalid/sub"',
+            ),
+            encoding="utf-8",
+        )
+        (fixtures_dir / "explicit-key-sub2.yaml").write_text(
+            TEMPLATE.replace(
+                "proxy-groups:",
+                '  ? Sub2\n  : type: http\n    url: "https://prefilled-sub2.invalid/sub"\nproxy-groups:',
+            ),
+            encoding="utf-8",
+        )
+        (fixtures_dir / "flow-providers.yaml").write_text(
+            'proxy-providers: {Sub: {type: http, url: "https://example.com/__SUB_URL_1__"}, Sub2: {type: http, url: "https://prefilled.invalid/sub"}}\n'
+            "proxy-groups:\n  - name: PROXY\n    type: select\n    use:\n      - Sub\nrules:\n  - MATCH,DIRECT\n",
+            encoding="utf-8",
+        )
+        (fixtures_dir / "quoted-top-providers.yaml").write_text(
+            TEMPLATE.replace("proxy-providers:", '"proxy-providers":'),
+            encoding="utf-8",
+        )
+        (fixtures_dir / "multi-doc.yaml").write_text(
+            "rules:\n  - MATCH,DIRECT\n---\n" + TEMPLATE,
+            encoding="utf-8",
+        )
+        (fixtures_dir / "url-continuation.yaml").write_text(
+            TEMPLATE.replace(
+                'url: "https://example.com/__SUB_URL_1__"',
+                "url: https://example.com/__SUB_URL_1__\n      &extra=1",
+            ),
+            encoding="utf-8",
+        )
+        (fixtures_dir / "bare-cr-sub2.yaml").write_bytes(
+            (
+                'proxy-providers:\n'
+                '  Sub:\n'
+                '    type: http\n'
+                '    url: "https://example.com/__SUB_URL_1__"\n'
+                '    # comment\r  Sub2:\r    type: http\r    url: "https://prefilled.invalid/sub"\n'
+                'proxy-groups:\n  - name: PROXY\n    type: select\n    use:\n      - Sub\nrules:\n  - MATCH,DIRECT\n'
+            ).encode("utf-8")
+        )
+        (fixtures_dir / "trailing-bare-cr.yaml").write_bytes(
+            (TEMPLATE.rstrip("\n") + "\r").encode("utf-8")
+        )
+        (fixtures_dir / "crlf-good.yaml").write_bytes(
+            TEMPLATE.replace("\n", "\r\n").encode("utf-8")
+        )
+        (fixtures_dir / "healthcheck-before-url.yaml").write_text(
+            TEMPLATE.replace(
+                'url: "https://example.com/__SUB_URL_1__"',
+                'health-check:\n      enable: false\n      url: "https://www.gstatic.com/generate_204"\n    url: "https://example.com/__SUB_URL_1__"',
+            ),
+            encoding="utf-8",
         )
         (fixtures_dir / "changed.yaml").write_text(
             "# changed template\n" + TEMPLATE, encoding="utf-8"
@@ -402,8 +419,7 @@ exit 0
         write_env(
             env_path,
             shellcrash_dir,
-            "single.yaml",
-            provider_url_2="",
+            "good.yaml",
         )
         run_deploy(env_path, process_env, should_succeed=True)
         bootstrap_config = config_path.read_bytes()
@@ -422,26 +438,95 @@ exit 0
         write_executable(core_path, core_script)
         config_path.write_bytes(original)
         config_path.chmod(0o640)
+        # Non-empty SUB_URL_2 must be rejected fail-closed without leaking the URL.
         write_env(
             env_path,
             shellcrash_dir,
-            "single.yaml",
-            provider_url_2="",
+            "good.yaml",
+            provider_url_2=TEST_PROVIDER_URL_2,
         )
+        output = run_deploy(env_path, process_env, should_succeed=False)
+        assert "单订阅" in output and "SUB_URL_2" in output, output
+        assert config_path.read_bytes() == original
+
+        # Templates still carrying SUB_URL_2 placeholder must be rejected.
+        write_env(env_path, shellcrash_dir, "legacy-dual.yaml")
+        output = run_deploy(env_path, process_env, should_succeed=False)
+        assert "SUB_URL_2" in output, output
+        assert config_path.read_bytes() == original
+
+        # Templates defining Sub2 with a prefilled URL (placeholder counts 1 and 0)
+        # must still be rejected before injection.
+        write_env(env_path, shellcrash_dir, "prefilled-sub2.yaml")
+        output = run_deploy(env_path, process_env, should_succeed=False)
+        assert "proxy-providers 必须仅包含 Sub" in output, output
+        assert config_path.read_bytes() == original
+
+        # Templates where SUB_URL_1 placeholder is not placed at Sub.url must be rejected.
+        write_env(env_path, shellcrash_dir, "misplaced-placeholder.yaml")
+        output = run_deploy(env_path, process_env, should_succeed=False)
+        assert "Sub.url 必须为 SUB_URL_1 占位符" in output, output
+        assert config_path.read_bytes() == original
+
+        # Templates hiding the placeholder inside a nested `url:` field (e.g. health-check.url)
+        # while hardcoding Sub.url must be rejected.
+        write_env(env_path, shellcrash_dir, "nested-url-placeholder.yaml")
+        output = run_deploy(env_path, process_env, should_succeed=False)
+        assert "Sub.url 必须为 SUB_URL_1 占位符" in output, output
+        assert config_path.read_bytes() == original
+
+        # Templates using explicit YAML `?` keys, flow mappings, quoted top-level
+        # `proxy-providers`, multi-document markers or multiline `url:` continuations
+        # must fail closed before injection.
+        for bad_tpl in (
+            "explicit-key-sub2.yaml",
+            "flow-providers.yaml",
+            "quoted-top-providers.yaml",
+            "multi-doc.yaml",
+            "url-continuation.yaml",
+            "bare-cr-sub2.yaml",
+            "trailing-bare-cr.yaml",
+        ):
+            write_env(env_path, shellcrash_dir, bad_tpl)
+            output = run_deploy(env_path, process_env, should_succeed=False)
+            assert "格式不受支持" in output, (bad_tpl, output)
+            assert config_path.read_bytes() == original
+
+        # CRLF single-subscription templates remain supported.
+        write_env(env_path, shellcrash_dir, "crlf-good.yaml")
         run_deploy(env_path, process_env, should_succeed=True)
-        single_deployed = config_path.read_bytes()
-        assert TEST_PROVIDER_URL_1.encode() in single_deployed
-        assert TEST_PROVIDER_URL_2.encode() not in single_deployed
-        assert b"Sub2" not in single_deployed
-        assert backup_path.read_bytes() == original
+        assert TEST_PROVIDER_URL_1.encode() in config_path.read_bytes()
+        config_path.write_bytes(original)
+        config_path.chmod(0o640)
+
+        # Legitimate template with nested `health-check.url` ahead of direct `Sub.url` must pass.
+        write_env(env_path, shellcrash_dir, "healthcheck-before-url.yaml")
+        run_deploy(env_path, process_env, should_succeed=True)
+        assert TEST_PROVIDER_URL_1.encode() in config_path.read_bytes()
+        assert b"https://www.gstatic.com/generate_204" in config_path.read_bytes()
+
+        # Real generated router template (with column-0 sequence items under proxy-groups/rules)
+        # must deploy cleanly and produce a valid single-subscription config.
+        real_router_template = ROOT / "mihomo" / "shellcrash" / "config-router.template.yaml"
+        (fixtures_dir / "real-router.yaml").write_text(
+            real_router_template.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        write_env(env_path, shellcrash_dir, "real-router.yaml")
+        run_deploy(env_path, process_env, should_succeed=True)
+        real_deployed = config_path.read_bytes()
+        assert TEST_PROVIDER_URL_1.encode() in real_deployed
+        assert b"__SUB_URL_" not in real_deployed
+        assert b"Sub2" not in real_deployed
 
         config_path.write_bytes(original)
         config_path.chmod(0o640)
+
         write_env(env_path, shellcrash_dir, "good.yaml")
         run_deploy(env_path, process_env, should_succeed=True)
         deployed = config_path.read_bytes()
         assert TEST_PROVIDER_URL_1.encode() in deployed
-        assert TEST_PROVIDER_URL_2.encode() in deployed
+        assert TEST_PROVIDER_URL_2.encode() not in deployed
+        assert b"Sub2" not in deployed
         assert b"__SUB_URL_" not in deployed
         assert backup_path.read_bytes() == original
         assert stat.S_IMODE(config_path.stat().st_mode) == 0o640
@@ -449,45 +534,69 @@ exit 0
         run_deploy(env_path, process_env, should_succeed=True)
         assert config_path.read_bytes() == deployed
 
-        # Unchanged provider URLs must preserve both caches and avoid an
-        # additional stop/start cycle solely for cache invalidation.
+        # Unchanged Sub URL must preserve cache and avoid an extra stop/start cycle.
         sub_cache = provider_cache_dir / "sub.yaml"
         sub2_cache = provider_cache_dir / "sub2.yaml"
         start_calls = shellcrash_dir / "start_calls"
         sub_cache.write_bytes(b"proxies:\n  - name: sub-current\n")
-        sub2_cache.write_bytes(b"proxies:\n  - name: sub2-current\n")
         start_calls.write_text("", encoding="utf-8")
         run_deploy(env_path, process_env, should_succeed=True)
         assert sub_cache.read_bytes() == b"proxies:\n  - name: sub-current\n"
-        assert sub2_cache.read_bytes() == b"proxies:\n  - name: sub2-current\n"
         assert start_calls.read_text(encoding="utf-8").splitlines() == ["start"]
 
-        # Dual -> single keeps Sub unchanged and invalidates only stale Sub2.
-        start_calls.write_text("", encoding="utf-8")
-        write_env(env_path, shellcrash_dir, "single.yaml", provider_url_2="")
-        run_deploy(env_path, process_env, should_succeed=True)
-        assert sub_cache.read_bytes() == b"proxies:\n  - name: sub-current\n"
-        assert not sub2_cache.exists()
-        assert start_calls.read_text(encoding="utf-8").splitlines() == [
-            "stop",
-            "start",
-        ]
+        # Migrating from a legacy dual-subscription config (double-quoted, single-quoted
+        # or unquoted Sub/Sub2 URLs) keeps Sub unchanged and cleans up stale sub2.yaml cache.
+        for sub_url_yaml, sub2_url_yaml in (
+            (f'"{TEST_PROVIDER_URL_1}"', f'"{TEST_PROVIDER_URL_2}"'),
+            (f"'{TEST_PROVIDER_URL_1}'", f"'{TEST_PROVIDER_URL_2}'"),
+            (TEST_PROVIDER_URL_1, TEST_PROVIDER_URL_2),
+        ):
+            legacy_dual_config = (
+                LEGACY_DUAL_TEMPLATE.replace(
+                    '"https://example.com/__SUB_URL_1__"', sub_url_yaml
+                )
+                .replace('"https://example.com/__SUB_URL_2__"', sub2_url_yaml)
+                .encode("utf-8")
+            )
+            config_path.write_bytes(legacy_dual_config)
+            sub2_cache.write_bytes(b"proxies:\n  - name: sub2-legacy\n")
+            start_calls.write_text("", encoding="utf-8")
+            write_env(env_path, shellcrash_dir, "good.yaml")
+            run_deploy(env_path, process_env, should_succeed=True)
+            assert sub_cache.read_bytes() == b"proxies:\n  - name: sub-current\n"
+            assert not sub2_cache.exists(), (sub_url_yaml, sub2_url_yaml)
+            assert start_calls.read_text(encoding="utf-8").splitlines() == [
+                "stop",
+                "start",
+            ]
 
-        # Single -> dual keeps Sub unchanged and invalidates a stale Sub2 cache.
-        sub2_cache.write_bytes(b"proxies:\n  - name: sub2-stale\n")
-        start_calls.write_text("", encoding="utf-8")
-        write_env(env_path, shellcrash_dir, "good.yaml")
-        run_deploy(env_path, process_env, should_succeed=True)
-        assert sub_cache.read_bytes() == b"proxies:\n  - name: sub-current\n"
-        assert b"fixture-sub2-node" in sub2_cache.read_bytes()
-        assert start_calls.read_text(encoding="utf-8").splitlines() == [
-            "stop",
-            "start",
-        ]
+        # Existing configs with ambiguous YAML syntax (quoted/escaped top-level key,
+        # flow mapping, indented root mapping, or escaped provider key) must fail closed
+        # rather than silently skipping Sub2 cache cleanup.
+        for bad_existing in (
+            '"proxy-providers":\n  Sub:\n    type: http\n    url: "https://old.test/sub"\n  Sub2:\n    type: http\n    url: "https://old.test/sub2"\n',
+            '"proxy\\x2dproviders":\n  Sub:\n    type: http\n    url: "https://old.test/sub"\n  Sub2:\n    type: http\n    url: "https://old.test/sub2"\n',
+            'proxy-providers: {Sub: {type: http, url: "https://old.test/sub"}, Sub2: {type: http, url: "https://old.test/sub2"}}\n',
+            '  proxy-providers:\n    Sub:\n      type: http\n      url: "https://old.test/sub"\n    Sub2:\n      type: http\n      url: "https://old.test/sub2"\n',
+            'proxy-providers:\n  Sub:\n    type: http\n    url: "https://old.test/sub"\n  "Sub\\x32":\n    type: http\n    url: "https://old.test/sub2"\n',
+            '# header\rproxy-providers:\r  Sub:\r    type: http\r    url: "https://old.test/sub"\r  Sub2:\r    type: http\r    url: "https://old.test/sub2"\n',
+            'proxy-providers:\n  Sub:\n    type: http\n    url: "https://old.test/sub"\r',
+        ):
+            bad_bytes = bad_existing.encode("utf-8")
+            config_path.write_bytes(bad_bytes)
+            sub2_cache.write_bytes(b"proxies:\n  - name: sub2-unparsed\n")
+            start_calls.write_text("", encoding="utf-8")
+            write_env(env_path, shellcrash_dir, "good.yaml")
+            output = run_deploy(env_path, process_env, should_succeed=False)
+            assert "无法可靠解析现有配置中的 proxy-providers" in output, output
+            assert config_path.read_bytes() == bad_bytes
+            assert sub2_cache.exists()
+            assert start_calls.read_text(encoding="utf-8") == ""
+        sub2_cache.unlink()
+        config_path.write_bytes(deployed)
 
-        # Provider A -> B invalidates only Sub because Sub2's URL is unchanged.
+        # Provider A -> B invalidates Sub and verifies refreshed nodes.
         sub_cache.write_bytes(b"proxies:\n  - name: sub-a\n")
-        sub2_cache.write_bytes(b"proxies:\n  - name: sub2-current\n")
         start_calls.write_text("", encoding="utf-8")
         write_env(
             env_path,
@@ -499,7 +608,6 @@ exit 0
         deployed = config_path.read_bytes()
         assert TEST_PROVIDER_URL_1_CHANGED.encode() in deployed
         assert b"fixture-sub-node" in sub_cache.read_bytes()
-        assert sub2_cache.read_bytes() == b"proxies:\n  - name: sub2-current\n"
         assert start_calls.read_text(encoding="utf-8").splitlines() == [
             "stop",
             "start",
@@ -992,176 +1100,17 @@ exec /bin/mv "$@"
         assert "未找到 sha256sum" in output, output
         assert config_path.read_bytes() == previous_config
 
-        # Newline characters in SUB_URL_1 or SUB_URL_2 must be rejected without leaking the URL.
-        for bad_kwargs in (
-            {"provider_url_1": f"{TEST_PROVIDER_URL_1}\nhttps://evil.test"},
-            {"provider_url_2": f"{TEST_PROVIDER_URL_2}\nhttps://evil.test"},
-        ):
-            write_env(env_path, shellcrash_dir, "good.yaml", **bad_kwargs)
-            output = run_deploy(env_path, process_env, should_succeed=False)
-            assert "不能包含空白字符" in output, (bad_kwargs, output)
-            assert "evil.test" not in output, output
-            assert config_path.read_bytes() == previous_config
-
-        # Post-start reconciliation for 🇺🇸 美国节点 fallback using BOTH real generated router templates
-        # (column-0 YAML list indentation): clear stale cached 'fixed' selection with -q --noproxy '*',
-        # preserve valid manual pins (including spaced JSON), and fail-safe (no DELETE) on malformed/non-Fallback JSON.
-        dual_real = ROOT / "mihomo" / "shellcrash" / "config-router.template.yaml"
-        single_real = ROOT / "mihomo" / "shellcrash" / "config-router-single.template.yaml"
-        shutil.copyfile(dual_real, fixtures_dir / "real-dual.yaml")
-        shutil.copyfile(single_real, fixtures_dir / "real-single.yaml")
-        shellcrash_cfg.write_text("disoverride=0\ndb_port=9999\nsecret='replace-me'\n", encoding="utf-8")
-        controller_calls_path = fixtures_dir / "controller_calls"
-        us_endpoint = "http://127.0.0.1:9999/proxies/%F0%9F%87%BA%F0%9F%87%B8%20%E7%BE%8E%E5%9B%BD%E8%8A%82%E7%82%B9"
-
-        # Case 1a: real dual-sub generated template + stale 'fixed' -> must issue GET and DELETE with -q and --noproxy '*'.
-        (fixtures_dir / "us_controller_state.json").write_text(
-            '{"all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"],"fixed":"[Sub1]🇺🇸 美国 01","now":"🇺🇸 美国 · Sub1自动","type":"Fallback"}',
-            encoding="utf-8",
+        # Newline characters in SUB_URL_1 must be rejected without leaking the URL.
+        write_env(
+            env_path,
+            shellcrash_dir,
+            "good.yaml",
+            provider_url_1=f"{TEST_PROVIDER_URL_1}\nhttps://evil.test",
         )
-        if controller_calls_path.exists():
-            controller_calls_path.unlink()
-        write_env(env_path, shellcrash_dir, "real-dual.yaml")
-        output = run_deploy(env_path, process_env, should_succeed=True)
-        assert "已自动清理并恢复自动故障转移" in output, output
-        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
-        assert len(calls) == 2, calls
-        assert calls[0].startswith(f"first=-q noproxy=* ct=3 mt=5 GET {us_endpoint} "), calls
-        assert calls[1].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
-        assert 'header = "Authorization: Bearer replace-me"' in calls[1], calls
-
-        # Case 1b: real single-sub generated template + stale 'fixed' -> must also detect fallback and DELETE.
-        (fixtures_dir / "us_controller_state.json").write_text(
-            '{"all":["🇺🇸 美国 · Sub1自动"],"fixed":"[Sub1]🇺🇸 美国 01","now":"🇺🇸 美国 · Sub1自动","type":"Fallback"}',
-            encoding="utf-8",
-        )
-        controller_calls_path.unlink()
-        write_env(env_path, shellcrash_dir, "real-single.yaml", provider_url_2="")
-        output = run_deploy(env_path, process_env, should_succeed=True)
-        assert "已自动清理并恢复自动故障转移" in output, output
-        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
-        assert len(calls) == 2 and calls[1].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
-
-        # Case 2: fail-safe non-DELETE cases (valid pin, spaced valid JSON, \uXXXX/surrogate UTF-8 match,
-        # unescaped control chars TAB/0x01/NUL, invalid UTF-8 bytes 0xFF/truncated, invalid escape \q,
-        # missing value "extra":}, non-Fallback, truncated/empty 'all').
-        no_delete_payloads = (
-            b'{"all":["\xf0\x9f\x87\xba\xf0\x9f\x87\xb8 \xe7\xbe\x8e\xe5\x9b\xbd \xc2\xb7 Sub1\xe8\x87\xaa\xe5\x8a\xa8","\xf0\x9f\x87\xba\xf0\x9f\x87\xb8 \xe7\xbe\x8e\xe5\x9b\xbd \xc2\xb7 Sub2\xe5\x85\x9c\xe5\xba\x95"],"fixed":"\xf0\x9f\x87\xba\xf0\x9f\x87\xb8 \xe7\xbe\x8e\xe5\x9b\xbd \xc2\xb7 Sub2\xe5\x85\x9c\xe5\xba\x95","now":"\xf0\x9f\x87\xba\xf0\x9f\x87\xb8 \xe7\xbe\x8e\xe5\x9b\xbd \xc2\xb7 Sub2\xe5\x85\x9c\xe5\xba\x95","type":"Fallback"}',
-            '{ "type" : "Fallback" , "all" : [ "🇺🇸 美国 · Sub1自动" , "🇺🇸 美国 · Sub2兜底" ] , "fixed" : "🇺🇸 美国 · Sub2兜底" }'.encode("utf-8"),
-            '{"type":"Fallback","all":["\\ud83c\\uddfa\\ud83c\\uddf8 \\u7f8e\\u56fd \\u00b7 Sub2\\u515c\\u5e95"],"fixed":"🇺🇸 美国 · Sub2兜底"}'.encode("utf-8"),
-            b'{"type":"Fallback","all":["a"],"fixed":"b\tc"}',
-            b'{"type":"Fallback","all":["a"],"fixed":"b\x01c"}',
-            b'{"type":"Fallback","all":["a"],"fixed":"b\x00c"}',
-            b'{"type":"Fallback","all":["a"],"fixed":"b\xffc"}',
-            b'{"type":"Fallback","all":["a"],"fixed":"b\xe7\xbec"}',
-            b'{"type":"Fallback","all":["a"],"fixed":"\\q"}',
-            b'{"type":"Fallback","all":["a"],"fixed":"b","extra":}',
-            '{"all":["🇺🇸 美国 · Sub1自动"],"fixed":"[Sub1]🇺🇸 美国 01","type":"Selector"}'.encode("utf-8"),
-            '{"fixed":"[Sub1]🇺🇸 美国 01","type":"Fallback"}'.encode("utf-8"),
-            '{"all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"'.encode("utf-8"),
-            '{"all":[],"fixed":"[Sub1]🇺🇸 美国 01","type":"Fallback"}'.encode("utf-8"),
-        )
-        write_env(env_path, shellcrash_dir, "real-dual.yaml")
-        for payload in no_delete_payloads:
-            (fixtures_dir / "us_controller_state.json").write_bytes(payload)
-            controller_calls_path.unlink()
-            output = run_deploy(env_path, process_env, should_succeed=True)
-            assert "已自动清理" not in output, (payload, output)
-            calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
-            assert len(calls) == 1 and calls[0].startswith(f"first=-q noproxy=* ct=3 mt=5 GET {us_endpoint} "), (payload, calls)
-
-        # Case 3: slow startup / delayed store-selected restoration:
-        #   attempt 1 -> controller refuses connection (exit 7)
-        #   attempt 2 -> Fallback responds with fixed:"" while providers/cache still settling
-        #   attempt 3 -> stale fixed appears -> must immediately issue DELETE!
-        seq_path = fixtures_dir / "us_controller_seq"
-        seq_idx_path = fixtures_dir / "us_controller_seq_idx"
-        seq_path.write_text(
-            "FAIL\n"
-            '{"type":"Fallback","all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"],"fixed":""}\n'
-            '{"type":"Fallback","all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"],"fixed":"[Sub1]🇺🇸 美国 01"}\n',
-            encoding="utf-8",
-        )
-        if seq_idx_path.exists():
-            seq_idx_path.unlink()
-        controller_calls_path.unlink()
-        write_env(env_path, shellcrash_dir, "real-dual.yaml", reconcile_wait="4")
-        output = run_deploy(env_path, process_env, should_succeed=True)
-        assert "已自动清理并恢复自动故障转移" in output, output
-        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
-        assert len(calls) == 4, calls
-        for idx in range(3):
-            assert f"GET {us_endpoint} " in calls[idx] and calls[idx].startswith("first=-q noproxy=* "), calls
-        assert calls[3].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
-        seq_path.unlink()
-        if seq_idx_path.exists():
-            seq_idx_path.unlink()
-
-        # Case 4: wall-clock deadline enforcement — SHELLCRASH_RECONCILE_WAIT=1 with a 1s slow GET
-        # must cap --connect-timeout/--max-time to 1 and stop immediately without sleeping past deadline.
-        (fixtures_dir / "us_controller_state.json").write_text(
-            '{"type":"Fallback","all":["🇺🇸 美国 · Sub1自动","🇺🇸 美国 · Sub2兜底"],"fixed":""}',
-            encoding="utf-8",
-        )
-        sleep_path = fixtures_dir / "us_controller_sleep"
-        sleep_path.write_text("1", encoding="utf-8")
-        controller_calls_path.unlink()
-        write_env(env_path, shellcrash_dir, "real-dual.yaml", reconcile_wait="1")
-        t0 = time.monotonic()
-        output = run_deploy(env_path, process_env, should_succeed=True)
-        elapsed = time.monotonic() - t0
-        sleep_path.unlink()
-        assert "已自动清理" not in output, output
-        assert "未出现固定选择缓存" in output and f"DELETE {us_endpoint}" in output, output
-        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
-        assert len(calls) == 1 and calls[0].startswith(f"first=-q noproxy=* ct=1 mt=1 GET {us_endpoint} "), calls
-        assert elapsed < 2.5, f"reconcile loop exceeded wall-clock deadline: {elapsed:.2f}s"
-
-        # Case 5: leading-zero SHELLCRASH_RECONCILE_WAIT (08/09) must be normalized as decimal, not octal error.
-        (fixtures_dir / "us_controller_state.json").write_text(
-            '{"all":["REJECT","[Sub1]🇺🇸 美国 01","[Sub2]🇺🇸 美国 02"],"fixed":"🇺🇸 美国 · Sub1自动","type":"Fallback"}',
-            encoding="utf-8",
-        )
-        controller_calls_path.unlink()
-        write_env(env_path, shellcrash_dir, "real-dual.yaml", reconcile_wait="08")
-        output = run_deploy(env_path, process_env, should_succeed=True)
-        assert "已自动清理并恢复自动故障转移" in output, output
-        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
-        assert len(calls) == 2 and calls[1].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
-
-        # Case 6: slow provider restores stale nested child group name right after the final 1s sleep at deadline;
-        # the bounded final deadline probe (ct=1 mt=2) must catch it and issue DELETE instead of silently exiting.
-        (fixtures_dir / "us_controller_state.json").write_text(
-            '{"type":"Fallback","all":["REJECT","[Sub1]🇺🇸 美国 01","[Sub2]🇺🇸 美国 02"],"fixed":""}',
-            encoding="utf-8",
-        )
-        final_state_path = fixtures_dir / "us_controller_final_state.json"
-        final_state_path.write_text(
-            '{"type":"Fallback","all":["REJECT","[Sub1]🇺🇸 美国 01","[Sub2]🇺🇸 美国 02"],"fixed":"🇺🇸 美国 · Sub1自动"}',
-            encoding="utf-8",
-        )
-        controller_calls_path.unlink()
-        write_env(env_path, shellcrash_dir, "real-dual.yaml", reconcile_wait="2")
-        output = run_deploy(env_path, process_env, should_succeed=True)
-        final_state_path.unlink()
-        assert "已自动清理并恢复自动故障转移" in output, output
-        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
-        assert len(calls) >= 3, calls
-        assert calls[-2].startswith(f"first=-q noproxy=* ct=1 mt=2 GET {us_endpoint} "), calls
-        assert calls[-1].startswith(f"first=-q noproxy=* ct=3 mt=5 DELETE {us_endpoint} "), calls
-
-        # Case 7: slow provider still not finished even after final deadline probe (fixed remains "") ->
-        # must emit explicit warning with manual DELETE hint instead of silent exit.
-        controller_calls_path.unlink()
-        write_env(env_path, shellcrash_dir, "real-dual.yaml", reconcile_wait="2")
-        output = run_deploy(env_path, process_env, should_succeed=True)
-        assert "已自动清理" not in output, output
-        assert "未出现固定选择缓存" in output and f"DELETE {us_endpoint}" in output and "SHELLCRASH_RECONCILE_WAIT" in output, output
-        calls = controller_calls_path.read_text(encoding="utf-8").splitlines()
-        assert len(calls) >= 2, calls
-        assert calls[-1].startswith(f"first=-q noproxy=* ct=1 mt=2 GET {us_endpoint} "), calls
-
-        shellcrash_cfg.write_text("disoverride=0\n", encoding="utf-8")
+        output = run_deploy(env_path, process_env, should_succeed=False)
+        assert "不能包含空白字符" in output, output
+        assert "evil.test" not in output, output
+        assert config_path.read_bytes() == previous_config
 
     print("ShellCrash deployment transaction tests passed")
     return 0

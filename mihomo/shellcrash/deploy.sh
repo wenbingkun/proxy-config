@@ -3,8 +3,7 @@
 set -eu
 umask 077
 
-DEFAULT_DUAL_TEMPLATE_URL='https://raw.githubusercontent.com/wenbingkun/proxy-config/main/mihomo/shellcrash/config-router.template.yaml'
-DEFAULT_SINGLE_TEMPLATE_URL='https://raw.githubusercontent.com/wenbingkun/proxy-config/main/mihomo/shellcrash/config-router-single.template.yaml'
+DEFAULT_TEMPLATE_URL='https://raw.githubusercontent.com/wenbingkun/proxy-config/main/mihomo/shellcrash/config-router.template.yaml'
 PLACEHOLDER_1='https://example.com/__SUB_URL_1__'
 PLACEHOLDER_2='https://example.com/__SUB_URL_2__'
 
@@ -22,7 +21,6 @@ provider_cache_transaction_started=0
 invalidate_sub_cache=0
 invalidate_sub2_cache=0
 verify_sub_provider=0
-verify_sub2_provider=0
 sub_cache_path=''
 sub2_cache_path=''
 shellcrash_error_yaml=''
@@ -171,30 +169,205 @@ download_template() {
     curl -fsL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 -o "$download_path" "$download_url" 2>/dev/null
 }
 
-provider_url_from_config() {
-    provider_name=$1
-    provider_config=$2
+inspect_proxy_providers() {
+    inspect_mode=$1
+    inspect_file=$2
+    # Strictly parse single-document YAML with standard block-mapping `proxy-providers:`.
+    # Uses an explicit whitelist for top-level keys, provider names, and direct provider
+    # fields so YAML multi-doc streams, indented root mappings, escaped/quoted keys,
+    # flow mappings, explicit `?` keys, anchors/aliases/merge keys, or multiline `url:`
+    # continuations all fail closed rather than disagreeing with YAML parsers.
+    # Output lines: `<provider_name><TAB><direct_url_or_empty>` (one per provider).
+    # Exit codes:
+    #   0: parsed cleanly (may be empty if no `proxy-providers` section in existing mode)
+    #   2: unsupported / ambiguous YAML syntax
+    [ -f "$inspect_file" ] || return 0
+    # Reject NUL bytes before awk runs (awk stops at NUL in C strings).
+    if [ "$(LC_ALL=C tr -cd '\000' <"$inspect_file" | wc -c)" -ne 0 ]; then
+        return 2
+    fi
+    # Reject trailing bare CR at EOF (a CR with no following LF).
+    if [ "$(LC_ALL=C tail -c 1 "$inspect_file" | LC_ALL=C tr -cd '\r' | wc -c)" -ne 0 ]; then
+        return 2
+    fi
+    # Reject bare CR (any CR not immediately followed by LF) and Unicode NEL/LS/PS
+    # line breaks (U+0085, U+2028, U+2029) while preserving LF and CRLF support.
+    LC_ALL=C awk -v mode="$inspect_mode" '
+        BEGIN {
+            nel = sprintf("%c%c", 194, 133)
+            ls = sprintf("%c%c%c", 226, 128, 168)
+            ps = sprintf("%c%c%c", 226, 128, 169)
+        }
+        function trim(s) {
+            sub(/^[[:space:]]+/, "", s)
+            sub(/[[:space:]]+$/, "", s)
+            return s
+        }
+        function strip_comment_outside_quotes(s,    i, ch, in_sq, in_dq) {
+            in_sq = 0; in_dq = 0
+            for (i = 1; i <= length(s); i++) {
+                ch = substr(s, i, 1)
+                if (ch == "\047" && !in_dq) { in_sq = !in_sq; continue }
+                if (ch == "\"" && !in_sq) {
+                    if (i > 1 && substr(s, i - 1, 1) == "\\") continue
+                    in_dq = !in_dq; continue
+                }
+                if (ch == "#" && !in_sq && !in_dq) {
+                    if (i == 1 || substr(s, i - 1, 1) ~ /[[:space:]]/) {
+                        return substr(s, 1, i - 1)
+                    }
+                }
+            }
+            return s
+        }
+        function parse_scalar_url(raw,    v, first) {
+            v = trim(raw)
+            if (v == "" || substr(v, 1, 1) ~ /[{[*&|>]/) return "\001INVALID"
+            first = substr(v, 1, 1)
+            if (first == "\"") {
+                v = substr(v, 2)
+                if (v !~ /"[[:space:]]*(#.*)?$/) return "\001INVALID"
+                sub(/"[[:space:]]*(#.*)?$/, "", v)
+                if (index(v, "\"") > 0) return "\001INVALID"
+                return v
+            }
+            if (first == "\047") {
+                v = substr(v, 2)
+                if (v !~ /\047[[:space:]]*(#.*)?$/) return "\001INVALID"
+                sub(/\047[[:space:]]*(#.*)?$/, "", v)
+                if (index(v, "\047") > 0) return "\001INVALID"
+                return v
+            }
+            v = trim(strip_comment_outside_quotes(v))
+            if (v == "" || v ~ /[[:space:]]/) return "\001INVALID"
+            return v
+        }
+        function fail_parse() {
+            parse_err = 1
+            exit 2
+        }
+        function flush_provider() {
+            if (cur_prov != "") {
+                prov_order[++prov_count] = cur_prov
+                prov_url[cur_prov] = cur_url
+                cur_prov = ""
+                cur_url = ""
+                cur_url_seen = 0
+                after_url_field = 0
+                field_indent = -1
+            }
+        }
+        {
+            sub(/\r$/, "")
+            if (index($0, "\r") > 0 || index($0, nel) > 0 || index($0, ls) > 0 || index($0, ps) > 0) {
+                fail_parse()
+            }
+        }
+        /^[[:space:]]*(#|$)/ { next }
+        # Reject YAML multi-document markers (`---` / `...`) anywhere at column 0.
+        /^(---|\.\.\.)([[:space:]]|$)/ { fail_parse() }
+        !seen_content {
+            seen_content = 1
+            # First non-comment line must start at column 0 (reject indented root mappings).
+            if ($0 ~ /^[[:space:]]/) fail_parse()
+        }
+        /^[^[:space:]]/ {
+            if (in_providers) {
+                flush_provider()
+                in_providers = 0
+            }
+            # Allow column-0 sequence items (`- ...`) under non-provider sections
+            # (PyYAML dumps top-level lists like `proxy-groups:` / `rules:` at col 0).
+            if (seen_top_key && $0 ~ /^-[[:space:]]/) next
+            # Every top-level key must be an unquoted simple identifier (rejects quoted/escaped
+            # keys, directives, flow root mappings, or explicit `?` keys).
+            if ($0 !~ /^[A-Za-z0-9_-]+:([[:space:]]|$)/) fail_parse()
+            seen_top_key = 1
+            top_key = substr($0, 1, index($0, ":") - 1)
+            if (top_key == "proxy-providers") {
+                if (seen_providers) fail_parse()
+                seen_providers = 1
+                if ($0 !~ /^proxy-providers:[[:space:]]*(#.*)?$/) fail_parse()
+                in_providers = 1
+                prov_indent = -1
+            }
+            next
+        }
+        in_providers {
+            if ($0 ~ /^\t/) fail_parse()
+            match($0, /^[ ]+/)
+            if (RLENGTH <= 0) fail_parse()
+            indent = RLENGTH
+            rest = substr($0, indent + 1)
+            code = trim(strip_comment_outside_quotes(rest))
+            if (code == "") next
+            if (prov_indent < 0) prov_indent = indent
+            if (indent < prov_indent) fail_parse()
+            if (indent == prov_indent) {
+                flush_provider()
+                # Provider name must be an unquoted block-mapping key with no inline value.
+                if (rest !~ /^[A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/) fail_parse()
+                key = substr(rest, 1, index(rest, ":") - 1)
+                if (key in seen_prov) fail_parse()
+                seen_prov[key] = 1
+                cur_prov = key
+                cur_url = ""
+                cur_url_seen = 0
+                after_url_field = 0
+                field_indent = -1
+                next
+            }
+            # Inside a provider mapping:
+            if (cur_prov == "") fail_parse()
+            if (field_indent < 0) field_indent = indent
+            if (indent < field_indent) fail_parse()
+            if (indent > field_indent) {
+                # Reject YAML multiline folded continuation right after `url:`.
+                if (after_url_field) fail_parse()
+                next
+            }
+            # Direct provider field (`indent == field_indent`):
+            after_url_field = 0
+            if (rest !~ /^[A-Za-z0-9_-]+:([[:space:]]|$)/) fail_parse()
+            fkey = substr(rest, 1, index(rest, ":") - 1)
+            fval = substr(rest, index(rest, ":") + 1)
+            if (fkey == "url") {
+                if (cur_url_seen) fail_parse()
+                parsed = parse_scalar_url(fval)
+                if (parsed == "\001INVALID") fail_parse()
+                cur_url = parsed
+                cur_url_seen = 1
+                after_url_field = 1
+            }
+            next
+        }
+        END {
+            if (parse_err) exit 2
+            if (in_providers) flush_provider()
+            if (mode == "template" && !seen_providers) exit 2
+            for (i = 1; i <= prov_count; i++) {
+                p = prov_order[i]
+                printf "%s\t%s\n", p, prov_url[p]
+            }
+        }
+    ' "$inspect_file"
+}
 
-    [ -f "$provider_config" ] || return 0
-    awk -v provider="$provider_name" '
-        $0 == "proxy-providers:" {
-            in_providers = 1
-            next
-        }
-        in_providers && /^[^[:space:]]/ { exit }
-        in_providers && $0 == "  " provider ":" {
-            in_provider = 1
-            next
-        }
-        in_provider && /^  [^[:space:]][^:]*:/ { exit }
-        in_provider && index($0, "    url: \"") == 1 {
-            value = $0
-            sub(/^    url: \"/, "", value)
-            sub(/\"[[:space:]]*$/, "", value)
-            print value
-            exit
-        }
-    ' "$provider_config"
+provider_url_from_summary() {
+    summary_text=$1
+    target_provider=$2
+    printf '%s\n' "$summary_text" | awk -F '\t' -v target="$target_provider" '
+        $1 == target { print $2; exit }
+    '
+}
+
+summary_has_provider() {
+    summary_text=$1
+    target_provider=$2
+    printf '%s\n' "$summary_text" | awk -F '\t' -v target="$target_provider" '
+        $1 == target { found = 1; exit }
+        END { exit found ? 0 : 1 }
+    '
 }
 
 stage_provider_cache_invalidation() {
@@ -263,9 +436,6 @@ changed_provider_caches_ready() {
     if [ "$verify_sub_provider" = '1' ] && ! provider_cache_has_nodes "$sub_cache_path"; then
         return 1
     fi
-    if [ "$verify_sub2_provider" = '1' ] && ! provider_cache_has_nodes "$sub2_cache_path"; then
-        return 1
-    fi
     return 0
 }
 
@@ -279,18 +449,9 @@ wait_for_changed_provider_caches() {
 }
 
 failed_provider_names() {
-    failed_names=''
     if [ "$verify_sub_provider" = '1' ] && ! provider_cache_has_nodes "$sub_cache_path"; then
-        failed_names='Sub'
+        printf 'Sub'
     fi
-    if [ "$verify_sub2_provider" = '1' ] && ! provider_cache_has_nodes "$sub2_cache_path"; then
-        if [ -n "$failed_names" ]; then
-            failed_names="$failed_names、Sub2"
-        else
-            failed_names='Sub2'
-        fi
-    fi
-    printf '%s' "$failed_names"
 }
 
 resolve_runtime_dir() {
@@ -406,430 +567,6 @@ check_shellcrash_override_error() {
     fi
 }
 
-cfg_value_from_file() {
-    cfg_key=$1
-    cfg_file=$2
-    [ -r "$cfg_file" ] || return 0
-    awk -v key="$cfg_key" '
-        index($0, key "=") == 1 {
-            value = substr($0, length(key) + 2)
-            sub(/[[:space:]]*$/, "", value)
-            if ((substr(value, 1, 1) == "\"" && substr(value, length(value), 1) == "\"") ||
-                (substr(value, 1, 1) == "\047" && substr(value, length(value), 1) == "\047")) {
-                value = substr(value, 2, length(value) - 2)
-            }
-            print value
-            exit
-        }
-    ' "$cfg_file"
-}
-
-us_group_is_fallback() {
-    awk '
-        $0 == "proxy-groups:" { in_groups = 1; next }
-        in_groups && /^[^[:space:]#-]/ { exit }
-        in_groups && /^[[:space:]]*-[[:space:]]+name:[[:space:]]*/ {
-            val = $0
-            sub(/^[[:space:]]*-[[:space:]]+name:[[:space:]]*/, "", val)
-            sub(/[[:space:]]*$/, "", val)
-            if ((substr(val, 1, 1) == "\"" && substr(val, length(val), 1) == "\"") ||
-                (substr(val, 1, 1) == "\047" && substr(val, length(val), 1) == "\047")) {
-                val = substr(val, 2, length(val) - 2)
-            }
-            in_us = (val == "🇺🇸 美国节点")
-            next
-        }
-        in_us && /^[[:space:]]+type:[[:space:]]*fallback[[:space:]]*$/ { found = 1; exit }
-        END { exit found ? 0 : 1 }
-    ' "$1"
-}
-
-us_fallback_state() {
-    # Strict RFC 8259 JSON classifier (byte-mode LC_ALL=C for portable UTF-8 \uXXXX decoding):
-    #   0: confirmed stale 'fixed' (type == "Fallback", complete non-empty 'all', decoded 'fixed' not in 'all')
-    #   2: confirmed valid 'fixed' (decoded 'fixed' is in 'all' -> preserve user pin)
-    #   3: confirmed Fallback with empty/absent 'fixed' (may still be restoring store-selected)
-    #   1: invalid/unconfirmed/non-Fallback JSON (fail-safe -> never DELETE)
-    # Reject any raw NUL byte (U+0000) before awk runs.
-    nul_bytes=$(LC_ALL=C tr -cd '\000' <"$1" | wc -c)
-    [ "$nul_bytes" -eq 0 ] || return 1
-    LC_ALL=C awk '
-        BEGIN {
-            ctrl = ""
-            for (i = 1; i <= 31; i++) ctrl = ctrl sprintf("%c", i)
-            for (i = 1; i <= 255; i++) ord[sprintf("%c", i)] = i
-        }
-        function valid_utf8(str,    i, len, b1, b2, b3, b4) {
-            len = length(str)
-            i = 1
-            while (i <= len) {
-                b1 = ord[substr(str, i, 1)]
-                if (b1 < 128) { i++; continue }
-                if (b1 >= 194 && b1 <= 223) {
-                    if (i + 1 > len) return 0
-                    b2 = ord[substr(str, i + 1, 1)]
-                    if (b2 < 128 || b2 > 191) return 0
-                    i += 2; continue
-                }
-                if (b1 == 224) {
-                    if (i + 2 > len) return 0
-                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]
-                    if (b2 < 160 || b2 > 191 || b3 < 128 || b3 > 191) return 0
-                    i += 3; continue
-                }
-                if ((b1 >= 225 && b1 <= 236) || (b1 >= 238 && b1 <= 239)) {
-                    if (i + 2 > len) return 0
-                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]
-                    if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191) return 0
-                    i += 3; continue
-                }
-                if (b1 == 237) {
-                    if (i + 2 > len) return 0
-                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]
-                    if (b2 < 128 || b2 > 159 || b3 < 128 || b3 > 191) return 0
-                    i += 3; continue
-                }
-                if (b1 == 240) {
-                    if (i + 3 > len) return 0
-                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]; b4 = ord[substr(str, i + 3, 1)]
-                    if (b2 < 144 || b2 > 191 || b3 < 128 || b3 > 191 || b4 < 128 || b4 > 191) return 0
-                    i += 4; continue
-                }
-                if (b1 >= 241 && b1 <= 243) {
-                    if (i + 3 > len) return 0
-                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]; b4 = ord[substr(str, i + 3, 1)]
-                    if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 || b4 < 128 || b4 > 191) return 0
-                    i += 4; continue
-                }
-                if (b1 == 244) {
-                    if (i + 3 > len) return 0
-                    b2 = ord[substr(str, i + 1, 1)]; b3 = ord[substr(str, i + 2, 1)]; b4 = ord[substr(str, i + 3, 1)]
-                    if (b2 < 128 || b2 > 143 || b3 < 128 || b3 > 191 || b4 < 128 || b4 > 191) return 0
-                    i += 4; continue
-                }
-                return 0
-            }
-            return 1
-        }
-        function skip_ws(    ch) {
-            while (pos <= n) {
-                ch = substr(s, pos, 1)
-                if (ch == " " || ch == "\t" || ch == "\r" || ch == "\n") pos++
-                else break
-            }
-        }
-        function hex_val(h,    i, ch, v, idx) {
-            if (length(h) != 4) return -1
-            v = 0
-            for (i = 1; i <= 4; i++) {
-                ch = substr(h, i, 1)
-                idx = index("0123456789abcdef", tolower(ch))
-                if (idx == 0) return -1
-                v = v * 16 + (idx - 1)
-            }
-            return v
-        }
-        function utf8_encode(cp) {
-            if (cp < 128) return sprintf("%c", cp)
-            if (cp < 2048) return sprintf("%c%c", 192 + int(cp / 64), 128 + (cp % 64))
-            if (cp < 65536) return sprintf("%c%c%c", 224 + int(cp / 4096), 128 + (int(cp / 64) % 64), 128 + (cp % 64))
-            return sprintf("%c%c%c%c", 240 + int(cp / 262144), 128 + (int(cp / 4096) % 64), 128 + (int(cp / 64) % 64), 128 + (cp % 64))
-        }
-        function parse_string(    out, ch, esc, cp, cp2) {
-            if (substr(s, pos, 1) != "\"") return 0
-            pos++
-            out = ""
-            while (pos <= n) {
-                ch = substr(s, pos, 1)
-                if (ch == "\\") {
-                    pos++
-                    if (pos > n) return 0
-                    esc = substr(s, pos, 1)
-                    if (esc == "\"" || esc == "\\" || esc == "/") { out = out esc; pos++ }
-                    else if (esc == "b") { out = out "\b"; pos++ }
-                    else if (esc == "f") { out = out "\f"; pos++ }
-                    else if (esc == "n") { out = out "\n"; pos++ }
-                    else if (esc == "r") { out = out "\r"; pos++ }
-                    else if (esc == "t") { out = out "\t"; pos++ }
-                    else if (esc == "u") {
-                        if (pos + 4 > n) return 0
-                        cp = hex_val(substr(s, pos + 1, 4))
-                        if (cp <= 0) return 0
-                        pos += 5
-                        if (cp >= 55296 && cp <= 56319) {
-                            if (substr(s, pos, 2) != "\\u" || pos + 5 > n) return 0
-                            cp2 = hex_val(substr(s, pos + 2, 4))
-                            if (cp2 < 56320 || cp2 > 57343) return 0
-                            pos += 6
-                            cp = 65536 + (cp - 55296) * 1024 + (cp2 - 56320)
-                        } else if (cp >= 56320 && cp <= 57343) {
-                            return 0
-                        }
-                        out = out utf8_encode(cp)
-                    } else {
-                        return 0
-                    }
-                    continue
-                }
-                if (ch == "\"") {
-                    pos++
-                    str_val = out
-                    return 1
-                }
-                if (index(ctrl, ch) > 0) return 0
-                out = out ch
-                pos++
-            }
-            return 0
-        }
-        function parse_value(    ch, start, tok) {
-            skip_ws()
-            if (pos > n) return 0
-            ch = substr(s, pos, 1)
-            if (ch == "\"") return parse_string()
-            if (ch == "{") {
-                pos++
-                skip_ws()
-                if (substr(s, pos, 1) == "}") { pos++; return 1 }
-                while (pos <= n) {
-                    skip_ws()
-                    if (!parse_string()) return 0
-                    skip_ws()
-                    if (substr(s, pos, 1) != ":") return 0
-                    pos++
-                    if (!parse_value()) return 0
-                    skip_ws()
-                    ch = substr(s, pos, 1)
-                    if (ch == ",") { pos++; continue }
-                    if (ch == "}") { pos++; return 1 }
-                    return 0
-                }
-                return 0
-            }
-            if (ch == "[") {
-                pos++
-                skip_ws()
-                if (substr(s, pos, 1) == "]") { pos++; return 1 }
-                while (pos <= n) {
-                    if (!parse_value()) return 0
-                    skip_ws()
-                    ch = substr(s, pos, 1)
-                    if (ch == ",") { pos++; continue }
-                    if (ch == "]") { pos++; return 1 }
-                    return 0
-                }
-                return 0
-            }
-            start = pos
-            while (pos <= n) {
-                ch = substr(s, pos, 1)
-                if (ch == "," || ch == "}" || ch == "]" || ch == " " || ch == "\t" || ch == "\r" || ch == "\n") break
-                pos++
-            }
-            if (pos == start) return 0
-            tok = substr(s, start, pos - start)
-            if (tok == "true" || tok == "false" || tok == "null") return 1
-            if (tok ~ /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/) return 1
-            return 0
-        }
-        function parse_all_array(    ch) {
-            skip_ws()
-            if (substr(s, pos, 1) != "[") return 0
-            pos++
-            delete all_items
-            all_count = 0
-            skip_ws()
-            if (substr(s, pos, 1) == "]") { pos++; return 0 }
-            while (pos <= n) {
-                skip_ws()
-                if (!parse_string()) return 0
-                all_count++
-                all_items[str_val] = 1
-                skip_ws()
-                ch = substr(s, pos, 1)
-                if (ch == ",") { pos++; continue }
-                if (ch == "]") { pos++; return (all_count > 0) }
-                return 0
-            }
-            return 0
-        }
-        { s = s $0 "\n" }
-        END {
-            if (!valid_utf8(s)) exit 1
-            n = length(s)
-            pos = 1
-            skip_ws()
-            if (substr(s, pos, 1) != "{") exit 1
-            pos++
-            has_type = 0; type_val = ""
-            has_fixed = 0; fixed_val = ""
-            has_all = 0
-            skip_ws()
-            if (substr(s, pos, 1) == "}") exit 1
-            while (pos <= n) {
-                skip_ws()
-                if (!parse_string()) exit 1
-                key = str_val
-                skip_ws()
-                if (substr(s, pos, 1) != ":") exit 1
-                pos++
-                skip_ws()
-                if (key == "type") {
-                    if (substr(s, pos, 1) == "\"") {
-                        if (!parse_string()) exit 1
-                        has_type = 1; type_val = str_val
-                    } else if (!parse_value()) exit 1
-                } else if (key == "fixed") {
-                    if (substr(s, pos, 1) == "\"") {
-                        if (!parse_string()) exit 1
-                        has_fixed = 1; fixed_val = str_val
-                    } else if (!parse_value()) exit 1
-                } else if (key == "all") {
-                    if (!parse_all_array()) exit 1
-                    has_all = 1
-                } else {
-                    if (!parse_value()) exit 1
-                }
-                skip_ws()
-                ch = substr(s, pos, 1)
-                if (ch == ",") { pos++; continue }
-                if (ch == "}") { pos++; break }
-                exit 1
-            }
-            skip_ws()
-            if (pos <= n) exit 1
-            if (!has_type || type_val != "Fallback") exit 1
-            if (!has_all) exit 1
-            if (!has_fixed || fixed_val == "") exit 3
-            if (fixed_val in all_items) exit 2
-            exit 0
-        }
-    ' "$1"
-}
-
-reconcile_us_fallback_selection() {
-    us_group_is_fallback "$rendered_config" || return 0
-    controller_port=$(cfg_value_from_file db_port "$shellcrash_cfg")
-    case "$controller_port" in
-        ''|*[!0-9]*) return 0 ;;
-    esac
-    if [ "$controller_port" -lt 1 ] || [ "$controller_port" -gt 65535 ]; then
-        return 0
-    fi
-
-    controller_secret=$(cfg_value_from_file secret "$shellcrash_cfg")
-    controller_url="http://127.0.0.1:${controller_port}/proxies/%F0%9F%87%BA%F0%9F%87%B8%20%E7%BE%8E%E5%9B%BD%E8%8A%82%E7%82%B9"
-    us_state_json="$deploy_tmp_dir/us_group_state.json"
-    us_reset_out="$deploy_tmp_dir/us_group_reset.out"
-    auth_cfg="$deploy_tmp_dir/controller_auth.curl"
-    use_auth=0
-    if [ -n "$controller_secret" ]; then
-        escaped_secret=$(printf '%s' "$controller_secret" | sed 's/\\/\\\\/g; s/"/\\"/g')
-        if ! ( umask 077 && printf 'header = "Authorization: Bearer %s"\n' "$escaped_secret" >"$auth_cfg" && chmod 600 "$auth_cfg" ) 2>/dev/null; then
-            log "警告：配置已生效，但无法准备本机控制接口认证文件，跳过 🇺🇸 美国节点 失效缓存自动清理；若从旧版 select 升级且启用了 store-selected，请手动执行 DELETE $controller_url" >&2
-            return 0
-        fi
-        use_auth=1
-    fi
-
-    reconcile_start=$(date +%s)
-    reconcile_deadline=$((reconcile_start + reconcile_wait))
-    reconcile_attempt=0
-    controller_reached=0
-    last_state_rc=0
-    final_probe=0
-    while :; do
-        if [ "$reconcile_wait" -gt 0 ]; then
-            now_ts=$(date +%s)
-            remaining=$((reconcile_deadline - now_ts))
-            if [ "$reconcile_attempt" -gt 0 ] && [ "$remaining" -le 0 ]; then
-                if [ "$final_probe" = '1' ]; then
-                    final_probe=2
-                    req_connect_timeout=1
-                    req_max_time=2
-                else
-                    break
-                fi
-            else
-                [ "$remaining" -ge 1 ] || remaining=1
-                req_max_time=5
-                if [ "$remaining" -lt "$req_max_time" ]; then
-                    req_max_time=$remaining
-                fi
-                req_connect_timeout=3
-                if [ "$req_max_time" -lt "$req_connect_timeout" ]; then
-                    req_connect_timeout=$req_max_time
-                fi
-            fi
-        else
-            req_connect_timeout=3
-            req_max_time=5
-        fi
-        reconcile_attempt=$((reconcile_attempt + 1))
-
-        get_ok=0
-        if [ "$use_auth" = '1' ]; then
-            if curl -q -fs --noproxy '*' --connect-timeout "$req_connect_timeout" --max-time "$req_max_time" -K "$auth_cfg" -o "$us_state_json" "$controller_url" 2>/dev/null; then
-                get_ok=1
-            fi
-        else
-            if curl -q -fs --noproxy '*' --connect-timeout "$req_connect_timeout" --max-time "$req_max_time" -o "$us_state_json" "$controller_url" 2>/dev/null; then
-                get_ok=1
-            fi
-        fi
-
-        if [ "$get_ok" = '1' ]; then
-            controller_reached=1
-            state_rc=0
-            us_fallback_state "$us_state_json" || state_rc=$?
-            last_state_rc=$state_rc
-            if [ "$state_rc" -eq 0 ]; then
-                reset_ok=0
-                if [ "$use_auth" = '1' ]; then
-                    if curl -q -fs --noproxy '*' -X DELETE --connect-timeout 3 --max-time 5 -K "$auth_cfg" -o "$us_reset_out" "$controller_url" 2>/dev/null; then
-                        reset_ok=1
-                    fi
-                else
-                    if curl -q -fs --noproxy '*' -X DELETE --connect-timeout 3 --max-time 5 -o "$us_reset_out" "$controller_url" 2>/dev/null; then
-                        reset_ok=1
-                    fi
-                fi
-                if [ "$reset_ok" = '1' ]; then
-                    log '检测到 🇺🇸 美国节点 存在失效的固定选择缓存，已自动清理并恢复自动故障转移。'
-                else
-                    log "警告：配置已生效，且检测到 🇺🇸 美国节点 存在失效的固定选择缓存，但自动清理失败；请手动执行 DELETE $controller_url 以恢复自动故障转移" >&2
-                fi
-                return 0
-            fi
-            if [ "$state_rc" -eq 2 ]; then
-                return 0
-            fi
-        fi
-
-        if [ "$reconcile_wait" -le 0 ] || [ "$final_probe" = '2' ]; then
-            break
-        fi
-        now_ts=$(date +%s)
-        if [ "$now_ts" -ge "$reconcile_deadline" ]; then
-            break
-        fi
-        sleep 1
-        now_ts=$(date +%s)
-        if [ "$now_ts" -ge "$reconcile_deadline" ]; then
-            final_probe=1
-        fi
-    done
-
-    if [ "$controller_reached" != '1' ]; then
-        log "提示：配置已生效，但未能查询本机控制接口以检查 🇺🇸 美国节点 固定选择缓存；若从旧版 select 或嵌套结构升级且启用了 store-selected，请手动执行 DELETE $controller_url" >&2
-    elif [ "$last_state_rc" -eq 3 ]; then
-        log "提示：配置已生效，但在等待窗口（${reconcile_wait}s）内 🇺🇸 美国节点 未出现固定选择缓存；若慢订阅在窗口结束后才恢复旧缓存，请手动执行 DELETE $controller_url 或调大 SHELLCRASH_RECONCILE_WAIT" >&2
-    elif [ "$last_state_rc" -eq 1 ]; then
-        log "提示：配置已生效，但本机控制接口返回的 🇺🇸 美国节点 状态未匹配预期 Fallback 格式，未自动清理；如需恢复自动故障转移，请手动核对并执行 DELETE $controller_url" >&2
-    fi
-    return 0
-}
-
 if [ "$#" -ne 1 ]; then
     fail "用法：$0 /path/to/providers.env"
 fi
@@ -861,15 +598,10 @@ esac
 
 validate_subscription_url SUB_URL_1 "$SUB_URL_1"
 if [ -n "$SUB_URL_2" ]; then
-    validate_subscription_url SUB_URL_2 "$SUB_URL_2"
-    subscription_count=2
-    default_template_url=$DEFAULT_DUAL_TEMPLATE_URL
-else
-    subscription_count=1
-    default_template_url=$DEFAULT_SINGLE_TEMPLATE_URL
+    fail '当前仅支持单订阅架构，请清空或移除 providers.env 中的 SUB_URL_2 后重试'
 fi
 
-template_url=${TEMPLATE_URL:-$default_template_url}
+template_url=${TEMPLATE_URL:-$DEFAULT_TEMPLATE_URL}
 case "$template_url" in
     https://*) ;;
     *) fail 'TEMPLATE_URL 必须是 https:// URL' ;;
@@ -896,13 +628,6 @@ case "$provider_wait" in
     ''|*[!0-9]*) fail 'SHELLCRASH_PROVIDER_WAIT 必须是非负整数' ;;
 esac
 
-reconcile_wait=${SHELLCRASH_RECONCILE_WAIT:-10}
-case "$reconcile_wait" in
-    ''|*[!0-9]*) fail 'SHELLCRASH_RECONCILE_WAIT 必须是非负整数' ;;
-esac
-# Strip leading zeros so POSIX $((...)) arithmetic never parses 08/09 as invalid octal.
-reconcile_wait=$(printf '%s' "$reconcile_wait" | sed 's/^0*\([0-9]\)/\1/')
-
 config_path=${SHELLCRASH_CONFIG_PATH:-$shellcrash_dir/yamls/config.yaml}
 case "$config_path" in
     "$shellcrash_dir"/yamls/*) ;;
@@ -916,8 +641,6 @@ target_dir=${config_path%/*}
 [ -d "$target_dir" ] || fail "配置目录不存在：$target_dir"
 
 backup_path="$config_path.bak.proxy-config"
-had_previous_config=0
-[ -f "$config_path" ] && had_previous_config=1
 
 shellcrash_cfg="$shellcrash_dir/configs/ShellCrash.cfg"
 command_env="$shellcrash_dir/configs/command.env"
@@ -932,6 +655,9 @@ fi
 
 deploy_lock_dir="$shellcrash_dir/configs/.proxy-config-deploy.lock"
 acquire_deploy_lock
+
+had_previous_config=0
+[ -f "$config_path" ] && had_previous_config=1
 
 shellcrash_tmp_root=${SHELLCRASH_TMP_ROOT:-/tmp}
 shellcrash_tmp_root=${shellcrash_tmp_root%/}
@@ -963,20 +689,15 @@ fi
 placeholder_1_count=$(count_fixed_occurrences "$PLACEHOLDER_1" "$downloaded_template")
 placeholder_2_count=$(count_fixed_occurrences "$PLACEHOLDER_2" "$downloaded_template")
 [ "$placeholder_1_count" = '1' ] || fail '模板中的 SUB_URL_1 占位符数量不是 1'
-if [ "$subscription_count" = '2' ]; then
-    [ "$placeholder_2_count" = '1' ] || fail '双订阅模板中的 SUB_URL_2 占位符数量不是 1'
-else
-    [ "$placeholder_2_count" = '0' ] || fail '单订阅模板不应包含 SUB_URL_2 占位符'
-fi
+[ "$placeholder_2_count" = '0' ] || fail '单订阅模板不应包含 SUB_URL_2 占位符'
+template_provider_summary=$(inspect_proxy_providers template "$downloaded_template") || fail '单订阅模板的 proxy-providers 格式不受支持（仅支持标准块映射，禁止流式/显式键/锚点）'
+template_providers=$(printf '%s\n' "$template_provider_summary" | awk -F '\t' 'NF { print $1 }')
+[ "$template_providers" = 'Sub' ] || fail '单订阅模板的 proxy-providers 必须仅包含 Sub'
+template_sub_url=$(provider_url_from_summary "$template_provider_summary" Sub)
+[ "$template_sub_url" = "$PLACEHOLDER_1" ] || fail '单订阅模板的 Sub.url 必须为 SUB_URL_1 占位符'
 
 escaped_sub_url_1=$(escape_sed_replacement "$SUB_URL_1")
-{
-    printf 's|%s|%s|g\n' "$PLACEHOLDER_1" "$escaped_sub_url_1"
-    if [ "$subscription_count" = '2' ]; then
-        escaped_sub_url_2=$(escape_sed_replacement "$SUB_URL_2")
-        printf 's|%s|%s|g\n' "$PLACEHOLDER_2" "$escaped_sub_url_2"
-    fi
-} >"$replacement_script"
+printf 's|%s|%s|g\n' "$PLACEHOLDER_1" "$escaped_sub_url_1" >"$replacement_script"
 
 sed -f "$replacement_script" "$downloaded_template" >"$rendered_config"
 [ -s "$rendered_config" ] || fail '私密参数注入后配置为空'
@@ -984,17 +705,19 @@ if grep -Eq '__SUB_URL_[0-9]+__' "$rendered_config"; then
     fail '私密参数注入后仍有订阅占位符残留'
 fi
 
-old_sub_url=$(provider_url_from_config Sub "$config_path")
-new_sub_url=$(provider_url_from_config Sub "$rendered_config")
-old_sub2_url=$(provider_url_from_config Sub2 "$config_path")
-new_sub2_url=$(provider_url_from_config Sub2 "$rendered_config")
+old_provider_summary=''
+if [ "$had_previous_config" = '1' ]; then
+    old_provider_summary=$(inspect_proxy_providers existing "$config_path") || fail '无法可靠解析现有配置中的 proxy-providers（暂仅支持标准块映射格式），请先核查现有配置'
+fi
+new_provider_summary=$(inspect_proxy_providers template "$rendered_config") || fail '注入后的配置 proxy-providers 格式异常'
+old_sub_url=$(provider_url_from_summary "$old_provider_summary" Sub)
+new_sub_url=$(provider_url_from_summary "$new_provider_summary" Sub)
 [ "$old_sub_url" = "$new_sub_url" ] || invalidate_sub_cache=1
-[ "$old_sub2_url" = "$new_sub2_url" ] || invalidate_sub2_cache=1
+if summary_has_provider "$old_provider_summary" Sub2; then
+    invalidate_sub2_cache=1
+fi
 if [ "$invalidate_sub_cache" = '1' ] && [ -n "$new_sub_url" ]; then
     verify_sub_provider=1
-fi
-if [ "$invalidate_sub2_cache" = '1' ] && [ -n "$new_sub2_url" ]; then
-    verify_sub2_provider=1
 fi
 
 # Load ShellCrash's runtime and data directories without executing COMMAND.
@@ -1112,7 +835,7 @@ if [ "${SHELLCRASH_SKIP_PROCESS_CHECK:-0}" != '1' ] && command -v pidof >/dev/nu
     fi
 fi
 
-if [ "$verify_sub_provider" = '1' ] || [ "$verify_sub2_provider" = '1' ]; then
+if [ "$verify_sub_provider" = '1' ]; then
     log '正在确认变更后的订阅已生成有效 provider 节点缓存……'
     if ! wait_for_changed_provider_caches; then
         provider_failures=$(failed_provider_names)
@@ -1123,5 +846,4 @@ check_shellcrash_override_error
 
 deploy_transaction_started=0
 provider_cache_transaction_started=0
-reconcile_us_fallback_selection
 log "ShellCrash 配置部署成功：$config_path"

@@ -274,9 +274,8 @@ def mobile_records(client: str) -> list[tuple[str, str]]:
 
 
 def main() -> None:
-    configs = ("mihomo/verge/config.yaml", "mihomo/verge/config-single.yaml",
-               "mihomo/shellcrash/config-router.template.yaml",
-               "mihomo/shellcrash/config-router-single.template.yaml")
+    configs = ("mihomo/verge/config.yaml",
+               "mihomo/shellcrash/config-router.template.yaml")
     for name in (*configs, "qx", "loon", "surge"):
         records = mihomo_records(ROOT / name) if name in configs else mobile_records(name)
         expected = MOBILE_AI if name in {"qx", "loon"} else AI
@@ -300,7 +299,7 @@ def main() -> None:
         assert len(copilot) == 1 and "tag=Microsoft Copilot," in copilot[0], name
     print(f"AI routing contracts passed: {len(AI_CASES)} positives, {len(SHARED_CONTROLS)} "
           f"shared/spoof and {len(EXACT_CONTROLS)} exact-host controls, "
-          "seven production configs and priority mutations.")
+          f"{len(configs) + 3} production configs and priority mutations.")
 
 
 if __name__ == "__main__":

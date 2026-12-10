@@ -261,9 +261,7 @@ def mobile_records(client: str) -> list[tuple[str, str]]:
 def main() -> None:
     configs = (
         "mihomo/verge/config.yaml",
-        "mihomo/verge/config-single.yaml",
         "mihomo/shellcrash/config-router.template.yaml",
-        "mihomo/shellcrash/config-router-single.template.yaml",
     )
     for name in (*configs, "qx", "loon", "surge"):
         records = mihomo_records(ROOT / name) if name in configs else mobile_records(name)
@@ -318,7 +316,7 @@ def main() -> None:
     print(
         f"Finance routing contracts passed: {len(DIRECT_CASES)} direct, {len(HK_CASES)} HK, "
         f"{len(CRYPTO_CASES)} crypto, {len(EXACT_CONTROLS) + len(CRYPTO_EXACT_CONTROLS)} exact-host and "
-        f"{len(SPOOF_CONTROLS)} spoof controls across seven production configs."
+        f"{len(SPOOF_CONTROLS)} spoof controls across {len(configs) + 3} production configs."
     )
 
 

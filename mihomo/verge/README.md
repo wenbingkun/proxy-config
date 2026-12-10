@@ -8,16 +8,13 @@ Clash 采用 **rule-providers** 架构，规则文件托管在 GitHub，客户�
 
 ## 第一次配置（仅需一次）
 
-### 第 1 步：按订阅数量下载主配置文件
+### 第 1 步：下载主配置文件
 
-- 只使用一个订阅：下载 `mihomo/verge/config-single.yaml`。
-- 同时使用两个订阅：下载 `mihomo/verge/config.yaml`。
-
-两份文件来自同一策略源；`config-single.yaml` 由脚本生成，不包含 `Sub2` 或第二个订阅占位符。
+下载 `mihomo/verge/config.yaml`（单订阅配置，只包含 `Sub`）。
 
 ### 第 2 步：填写机场订阅链接
 
-打开下载的文件，找到 `proxy-providers` 部分，将占位符替换为你的真实订阅。单订阅文件只填写 `Sub.url`：
+打开下载的文件，找到 `proxy-providers` 部分，将 `Sub.url` 占位符替换为你的真实订阅：
 
 ```yaml
 proxy-providers:
@@ -25,15 +22,13 @@ proxy-providers:
     url: "https://your-subscription-url.com/subscription.yaml?token=your-token"
 ```
 
-双订阅文件还需填写 `Sub2.url`；如果只有一个订阅，不要把 `Sub2` 留空或复制同一链接，请直接选择 `config-single.yaml`。
-
 > 此文件保存在本地，不要将真实订阅链接提交到 Git。
 
 ### 第 3 步：在 Clash Verge Rev 中导入本地配置
 
 进入左侧「订阅」页面，点「新建」选择填好的 YAML 文件，或直接把文件拖进去，再选中新增的配置卡片。Clash Verge Rev 会把文件复制进自己的 `profiles` 目录，之后移动或删掉原文件都不会影响已导入的副本；以后要换订阅 URL，直接编辑 Verge 里的配置副本或重新导入即可。菜单行为以 [Clash Verge Rev 官方“本地配置”说明](https://www.clashverge.dev/guide/profile.html#本地配置) 为准。
 
-> **`🇺🇸 美国节点` 自动故障转移与旧版升级清理**：双订阅下 `🇺🇸 美国节点` 为单层自动故障转移（`fallback`、`proxies: [REJECT]`、`use: [Sub, Sub2]`，优先 `Sub` 美区存活节点，全不可用时自动兜底至已在 provider 级剔除高倍率的 `Sub2` 1x 美区节点；非美组全部仅用 `Sub`，保持 32 基础组 + 显式 `GLOBAL` 组）；单订阅 `config-single.yaml` 自动裁为 `use: [Sub]`。静态首位 `REJECT` 在正常态被 `fallback` 自动跳过，仅在订阅为空、过滤全空或全部节点失效时严格拒绝而非静默回退 `COMPATIBLE` / 直连；`Sub`/`Sub2` 均在 provider 级设 `health-check: { enable: false, timeout: 3000 }`，由 `lazy: true` 策略组按 180 秒周期与 3000ms 超时按需探测。**若从旧版 `select` 或嵌套结构覆盖升级且 Verge 开启了节点选择记忆（`store-selected`）**：若旧缓存中残留的是**已失效的名称**（例如已移除的旧隐藏子组名或已下线节点），会阻断故障转移甚至回落 `REJECT`；若旧 `select` 固定的节点**仍在新候选列表中**，Mihomo 会继续保留该手动固定节点。仅当旧名称已失效、或你希望恢复自动故障转移时，在面板中点击 `🇺🇸 美国节点` 的「恢复自动/清除固定选择」按钮，或对本地控制器执行一次 `curl -X DELETE http://127.0.0.1:9090/proxies/%F0%9F%87%BA%F0%9F%87%B8%20%E7%BE%8E%E5%9B%BD%E8%8A%82%E7%82%B9`（无需清空其他策略组的记忆）。
+> **`🇺🇸 美国节点` 手动固定选择与健康检查约定**：`🇺🇸 美国节点` 为 `select`（`proxies: [REJECT]`、`use: [Sub]`，保持 32 基础组 + 显式 `GLOBAL` 组），可在面板中手动固定到实测最稳的美区节点；静态首位 `REJECT` 确保订阅为空或过滤无命中时严格拒绝，而非静默回退 `COMPATIBLE` / 直连。**首次导入或从旧版 `fallback` / 双订阅迁移后，务必在面板中检查并手动选定目标美区节点**（避免停留在首位 `REJECT`）。`Sub` 在 provider 级设 `health-check: { enable: false, timeout: 3000 }`，其余自动测速/故障转移组由 `lazy: true` 按 `https://www.gstatic.com/generate_204`、`interval: 180`、`timeout: 3000`、`tolerance: 80` 按需探测。历史 `mihomo/verge/config-single.yaml` 已合并为 `mihomo/verge/config.yaml`；升级本地配置副本前先备份现有 YAML，保留本地 `Sub.url`（及本地覆写字段）即可，回滚时直接切回备份副本。
 
 ### 第 4 步：设置 Clash Verge Rev 开关
 

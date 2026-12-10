@@ -144,15 +144,6 @@ proxy-providers:
       additional-suffix: ""
     exclude-filter: "(?i)剩余|到期|过期|官网|产品|平台|网站|备用|频道|群|测试|实验"
     include-all: true
-  Sub2:
-    <<: *provider_base
-    url: "https://example.com/subscription2.yaml?token=replace-me"
-    path: ./cache/proxy-providers/sub2.yaml
-    override:
-      additional-prefix: "[Sub2]"
-      additional-suffix: ""
-    exclude-filter: '(?i:剩余|到期|过期|官网|产品|平台|网站|备用|频道|群|测试|实验)|(?:(?:^|[^0-9０-９.．])[0０]*(?:[2-9２-９][0-9０-９]*(?:[.．][0-9０-９]+)?|[1１][0-9０-９]+(?:[.．][0-9０-９]+)?|[1１][.．][0０]*[1-9１-９][0-9０-９]*)\s*(?:[xXｘＸ×](?:[^m]|m(?:[^l]|$)|$)|倍)|(?:^|[^A-Za-z0-9０-９])(?:×\s*[0０]*(?:[2-9２-９][0-9０-９]*(?:[.．][0-9０-９]+)?|[1１][0-9０-９]+(?:[.．][0-9０-９]+)?|[1１][.．][0０]*[1-9１-９][0-9０-９]*)(?:[^0-9０-９]|$)|[xXｘＸ]\s*[0０]*(?:[2-9２-９](?:[.．][0-9０-９]+)?|[1１][.．][0０]*[1-9１-９][0-9０-９]*|[1-579１-５７９][0-9０-９](?:[.．][0-9０-９]+)?|[6６][0-35-9０-３５-９](?:[.．][0-9０-９]+)?|[8８][0-57-9０-５７-９](?:[.．][0-9０-９]+)?|(?:[6６][4４]|[8８][6６])[.．][0-9０-９]+|[1-9１-９][0-9０-９][0-9０-９]+(?:[.．][0-9０-９]+)?)(?:[^0-9０-９]|$)|[xXｘＸ]\s*[0０]*(?:[6６][4４]|[8８][6６])(?:[-_]?(?:[A-AC-Za-ac-z]|[Bb](?:[^Ii]|$)|[Bb][Ii](?:[^Tt]|$)))))'
-    include-all: true
 
 proxy-groups:
   - name: 🚀 手动切换
@@ -251,15 +242,9 @@ proxy-groups:
     <<: *auto_group
     filter: "(?i)韩国|韓國|韩|韓|(^|[^a-z])(kr|korea|south ?korea)([^a-z]|$)"
   - name: 🇺🇸 美国节点
-    type: fallback
-    lazy: true
-    url: https://www.gstatic.com/generate_204
-    expected-status: 204
-    interval: 180
-    timeout: 3000
-    max-failed-times: 2
+    type: select
     proxies: [REJECT]
-    use: [Sub, Sub2]
+    use: [Sub]
     filter: "(?i)美国|美國|(^|[^a-z])(us|usa|united ?states)([^a-z]|$)"
   - name: 🇸🇬 狮城节点
     <<: *auto_group

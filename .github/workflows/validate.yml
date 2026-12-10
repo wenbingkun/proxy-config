@@ -41,9 +41,7 @@ jobs:
               "AGENTS.md",
               ".gitignore",
               "mihomo/verge/config.yaml",
-              "mihomo/verge/config-single.yaml",
               "mihomo/shellcrash/config-router.template.yaml",
-              "mihomo/shellcrash/config-router-single.template.yaml",
               "mihomo/shellcrash/providers.env.example",
               "quantumultx/bootstrap.example.conf",
               "quantumultx/filter/repo.snippet",
@@ -131,9 +129,7 @@ jobs:
           ROOT = Path(".")
           configs = [
               Path("mihomo/verge/config.yaml"),
-              Path("mihomo/verge/config-single.yaml"),
               Path("mihomo/shellcrash/config-router.template.yaml"),
-              Path("mihomo/shellcrash/config-router-single.template.yaml"),
           ]
           rulesets = list(Path("mihomo/rules").glob("*.yaml"))
           sources = list(Path("rules").glob("*.yaml"))
@@ -190,18 +186,11 @@ jobs:
           tar -xzf /tmp/proxy-config-mihomo/core.tar.gz -C /tmp/proxy-config-mihomo
           chmod +x /tmp/proxy-config-mihomo/CrashCore
           /tmp/proxy-config-mihomo/CrashCore -t -d /tmp/proxy-config-mihomo -f mihomo/verge/config.yaml
-          /tmp/proxy-config-mihomo/CrashCore -t -d /tmp/proxy-config-mihomo -f mihomo/verge/config-single.yaml
           /tmp/proxy-config-mihomo/CrashCore -t -d /tmp/proxy-config-mihomo -f mihomo/shellcrash/config-router.template.yaml
-          /tmp/proxy-config-mihomo/CrashCore -t -d /tmp/proxy-config-mihomo -f mihomo/shellcrash/config-router-single.template.yaml
           python3 tests/test_shellcrash_override.py \
             --modify-script /tmp/proxy-config-mihomo/clash_modify.sh \
             --core /tmp/proxy-config-mihomo/CrashCore \
             --mmdb /tmp/proxy-config-mihomo/Country.mmdb
-          python3 tests/test_shellcrash_override.py \
-            --modify-script /tmp/proxy-config-mihomo/clash_modify.sh \
-            --core /tmp/proxy-config-mihomo/CrashCore \
-            --mmdb /tmp/proxy-config-mihomo/Country.mmdb \
-            --template mihomo/shellcrash/config-router-single.template.yaml
           python3 tests/integration_mihomo_rules.py \
             --core /tmp/proxy-config-mihomo/CrashCore \
             --mmdb /tmp/proxy-config-mihomo/Country.mmdb
@@ -261,18 +250,11 @@ jobs:
           echo "${mmdb_sha256}  /tmp/slim/out/Country.mmdb" | sha256sum -c -
           echo "${modify_sha256}  /tmp/slim/out/clash_modify.sh" | sha256sum -c -
           /tmp/slim/out/CrashCore -t -d /tmp/slim/out -f mihomo/verge/config.yaml
-          /tmp/slim/out/CrashCore -t -d /tmp/slim/out -f mihomo/verge/config-single.yaml
           /tmp/slim/out/CrashCore -t -d /tmp/slim/out -f mihomo/shellcrash/config-router.template.yaml
-          /tmp/slim/out/CrashCore -t -d /tmp/slim/out -f mihomo/shellcrash/config-router-single.template.yaml
           python3 tests/test_shellcrash_override.py \
             --modify-script /tmp/slim/out/clash_modify.sh \
             --core /tmp/slim/out/CrashCore \
             --mmdb /tmp/slim/out/Country.mmdb
-          python3 tests/test_shellcrash_override.py \
-            --modify-script /tmp/slim/out/clash_modify.sh \
-            --core /tmp/slim/out/CrashCore \
-            --mmdb /tmp/slim/out/Country.mmdb \
-            --template mihomo/shellcrash/config-router-single.template.yaml
           python3 tests/integration_mihomo_rules.py \
             --core /tmp/slim/out/CrashCore \
             --mmdb /tmp/slim/out/Country.mmdb

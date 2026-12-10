@@ -92,7 +92,7 @@ git push
 ```text
 mihomo/verge/config.yaml
         ↓ 生成并展开 YAML 锚点
-mihomo/shellcrash/config-router*.template.yaml（按单/双订阅选择，公开、无秘密）
+mihomo/shellcrash/config-router.template.yaml（单订阅，公开、无秘密）
         ↓ 路由器本地注入订阅 URL
 $CRASHDIR/yamls/config.yaml（私密）
         ↓ ShellCrash 生成最终运行配置
@@ -105,12 +105,12 @@ Apple 相关服务统一归入 `🍎 苹果服务`：Apple Intelligence / Privat
 
 IPv6 在各端统一开启（QX 不设 `no-ipv6`；Windows 配置开启 IPv6；路由器本已开启）。QX 放行除 443 以外的全部 UDP 端口，并丢弃 UDP 443（QUIC），让 App 回退到 TCP，MitM 重写才能生效；2026-09-30 实测放开 QUIC 时 B 站去广告失效且关注页、热门页加载缓慢，恢复屏蔽后正常。QX 固定 `fallback_udp_policy = reject`，节点不支持 UDP 转发时拒绝而不直连。**Mihomo（Windows 与路由器）目前不提供同等保证**：v1.19.31 遇到不支持 UDP 的节点会跳过该规则继续匹配，可能命中后续直连规则或最终回落 DIRECT；当前机场节点均声明支持 UDP，如以后出现不支持 UDP 的节点，需要另行设计。
 
-节点地区组按以下边界维护：香港、台湾、日本、韩国、新加坡和美国保留独立组；其余收敛为东南亚、亚洲其他、欧洲、美洲、大洋洲和非洲。南亚、中东、中亚、蒙古与澳门均属于“亚洲其他”；加拿大、墨西哥、中美洲、加勒比和南美洲均属于“美洲”，已独立的美国不会重复命中。澳大利亚、新西兰和太平洋岛国统一归入“大洋洲”。所有非美地区组及通用组（`🚀 手动切换`、`♻️ 自动选择`、`🌐 故障转移`）严格隔离在主订阅 `Sub` 内（Mihomo `use: [Sub]`、Loon `Sub`、QX `resource-tag-regex=^Sub$`），不引入 `Sub2`；Mihomo 显式定义 `GLOBAL` 组（保持 `DIRECT` 首位，其后为 32 基础组与 `REJECT`），确保全局模式不直接引入 provider 节点且不改变无缓存时的默认出口。自动测速统一使用 `https://www.gstatic.com/generate_204`（Mihomo 组级配 `expected-status: 204`、`interval: 180`、`timeout: 3000`、`tolerance: 80`、`max-failed-times: 2`、`lazy: true`；`Sub`/`Sub2` 两个 provider 统一设 `health-check: { enable: false, timeout: 3000 }`，既避免 provider 同 URL 探测屏蔽组级 `interval: 180` 或回退默认 5000ms 超时，也让仅在启动/更新时探测引用到的过滤节点、空闲时由 `lazy: true` 跳过周期探活，并发上限受 Mihomo 内置 10 限制）；`Sub2` 排除高倍率节点（覆盖 `2x`/`1.5x`/`02x`/`２x`/`2.5XUSA`/`x2`/`×2`/`5倍` 等形态且不误伤 `0.3X`/`1x`/`1.0x`/`01x`/`x86`/`LAX02`）。不单设南极组，未命中地区的节点仍可从手动切换、自动选择和故障转移组使用。
+节点地区组按以下边界维护：香港、台湾、日本、韩国、新加坡和美国保留独立组；其余收敛为东南亚、亚洲其他、欧洲、美洲、大洋洲和非洲。南亚、中东、中亚、蒙古与澳门均属于“亚洲其他”；加拿大、墨西哥、中美洲、加勒比和南美洲均属于“美洲”，已独立的美国不会重复命中。澳大利亚、新西兰和太平洋岛国统一归入“大洋洲”。全仓采用单订阅架构（Mihomo 仅保留 `Sub` 并显式定义 `GLOBAL` 组，保持 `DIRECT` 首位、其后为 32 基础组与 `REJECT`，确保全局模式不直接引入 provider 节点且不改变无缓存时的默认出口；Loon / QX 模板不硬编码订阅名）。自动测速与故障转移组统一使用 `https://www.gstatic.com/generate_204`（Mihomo 组级配 `expected-status: 204`、`interval: 180`、`timeout: 3000`、`tolerance: 80`、`max-failed-times: 2`、`lazy: true`；`Sub` provider 设 `health-check: { enable: false, timeout: 3000 }`，避免 provider 同 URL 探测屏蔽组级 `interval: 180` 或回退默认 5000ms 超时，空闲时由 `lazy: true` 跳过周期探活，并发上限受 Mihomo 内置 10 限制）。不单设南极组，未命中地区的节点仍可从手动切换、自动选择和故障转移组使用。
 
-`🇺🇸 美国节点` 按各客户端原生能力实现 `Sub1` 优先、`Sub2` 仅 `1x` 美区兜底（不引入不受支持的嵌套语法；Surge 已冻结维持原 `select`）：
-- **Mihomo（Windows Verge 与路由器模板）**：单层自动故障转移（`fallback`、`proxies: [REJECT]`、`use: [Sub, Sub2]`、`filter` 匹配美区），保持 32 基础组（与 Loon 同构）。日常按序优先 `Sub` 首个存活美区节点（不因 80ms RTT 抖动频繁切节点），`Sub` 美区全不可用或为空时自动切至已由 `Sub2` provider 剔除高倍率后的 1x 美区节点池，恢复后自动回切；也可在面板直接看到并临时固定单个美区节点。静态首位 `proxies: [REJECT]` 在冷启动正常态下会被 `fallback` 立即跳过（`REJECT` 恒 `alive: false`），而在订阅为空、过滤全空或全部美区节点失效时严格拒绝而非隐式回落到等效直连的 `COMPATIBLE`（同时保护引用 `🇺🇸 美国节点` 的 12 个业务策略组；其余 14 个无静态 `REJECT` 的 `use:` 组不在该保证范围内）。不采用外层 `fallback` 嵌套内层 `url-test(REJECT)` 结构：Mihomo v1.19.31 实测该嵌套在冷启动竞态下会把内层锁死在 `REJECT`。从旧版 `select` 或嵌套配置升级到单层 `fallback` 时，若开启了 `profile.store-selected`，旧 `cache.db` 中残留的不在当前候选列表内的 `fixed` 选择仍须通过 `DELETE /proxies/%F0%9F%87%BA%F0%9F%87%B8%20%E7%BE%8E%E5%9B%BD%E8%8A%82%E7%82%B9` 清理（ShellCrash 由 `deploy.sh` 自动完成）。单订阅生成物（`config-single.yaml`、`config-router-single.template.yaml`）由 `scripts/build_router_config.py` 自动裁为 `use: [Sub]`，不含任何 `Sub2` 残留。
-- **Loon（iOS 主力）**：Loon 官方文档明确 `fallback` 组不可嵌套其他策略组、只能直接包含节点或 `[Remote Filter]`，因此 `🇺🇸 美国节点` 直接配置为 `fallback, US_Sub1_Filter, US_Sub2_Filter, interval=180, max-timeout=3000`，按序优先 `Sub` 美区、全失效时自动切至 `Sub2` 1x 美区并自动回切，同时保持 32 个基础组无额外子组干扰。
-- **Quantumult X（iOS 备用）**：QX `available` 仅接受节点且单行仅支持一个 `resource-tag-regex`，因此采用 QX 原生支持的 `static=🇺🇸 美国节点, 🇺🇸 美国 · Sub1自动, 🇺🇸 美国 · Sub2兜底`：默认走首位 `🇺🇸 美国 · Sub1自动`（`^Sub$` 美区自动测速），主订阅美区异常时可一键手动切换至次位 `🇺🇸 美国 · Sub2兜底`（`^Sub2$` 1x 美区自动测速）。
+`🇺🇸 美国节点` 在三端统一为手动固定选择（`select` / `static`），避免顺序 `fallback` 锁死首位低质节点或 `url-test` 频繁切换出口 IP 引发 AI 与登录态风控（Surge 已冻结同样维持 `select`）：
+- **Mihomo（Windows Verge 与路由器模板）**：`type: select`、`proxies: [REJECT]`、`use: [Sub]`、`filter` 匹配美区。静态首位 `REJECT` 确保订阅为空或过滤无命中时严格拒绝，而非隐式回落到等效直连的 `COMPATIBLE`（同时保护引用 `🇺🇸 美国节点` 的 12 个业务策略组；其余 14 个无静态 `REJECT` 的 `use:` 组不在该保证范围内）；日常可在面板手动固定到实测最稳的美区节点。
+- **Loon（iOS 主力）**：`🇺🇸 美国节点 = select, US_Filter`，保持 32 个基础组。
+- **Quantumult X（iOS 备用）**：`static=🇺🇸 美国节点, server-tag-regex=…`，与 Loon 保持 32 个基础组同名同序。
 
 Steam 不再单设策略组：客户端进程、平台域名与商店/社区静态资源（含 `steamcdn-a.akamaihd.net`）均进入 `🎮 游戏平台`，平时可选择合适地区代理改善商店和社区访问；在 Mihomo（Windows Verge 与路由器）上，13 条已核验的 SteamPipe / Steam 国区下载 CDN（`rules/steam_download.yaml`）由排在三条 `PROCESS-NAME` 之前的 `RULE-SET,SteamDownload,DIRECT,no-resolve` 直接走 `DIRECT`，下载无需人工临时切换整个 `🎮 游戏平台` 组（也不再牵连 Epic、Xbox、PlayStation 等其他平台）。在 Windows 上，三个 `PROCESS-NAME` 规则继续兜底处理 `SteamDownload` 未覆盖的商店、联机、新 CDN 或纯 IP 流量；ShellCrash 看不到局域网客户端进程名，仍通过 `SteamDownload`、`Game` 聚合规则与国内旁路分流。Mihomo 使用 `SteamDownloadDirect.yaml` 独立缓存，防止升级时沿用包含商店静态域名的旧规则。Loon 的远程规则和 Quantumult X 的 `repo.snippet` 继续将 `steam_download` 指向 `🎮 游戏平台 · 自动`（在家 DIRECT 交由路由器处理，外出/蜂窝策略另行评估），Surge 维持改写冻结并同步生成列表。Microsoft、Visual Studio、Office、winget 与 npm 下载保持 `DIRECT`。
 

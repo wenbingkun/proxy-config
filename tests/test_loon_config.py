@@ -60,12 +60,10 @@ def split_opts(rest: str) -> tuple[list[str], dict[str, str]]:
 def load_loon() -> dict:
     sec = sections(LOON_CONFIG.read_text(encoding="utf-8"))
     filters = {}
-    filter_sources = {}
     for line in sec["Remote Filter"]:
-        m = re.fullmatch(r'(\S+) = NameRegex, (\S+), FilterKey = "(.*)"', line)
+        m = re.fullmatch(r'(\S+) = NameRegex, FilterKey = "(.*)"', line)
         assert m, f"unexpected Remote Filter line: {line}"
-        filters[m.group(1)] = m.group(3)
-        filter_sources[m.group(1)] = m.group(2)
+        filters[m.group(1)] = m.group(2)
 
     groups: dict[str, tuple[str, list[str], dict[str, str]]] = {}
     ssid: dict[str, dict[str, str]] = {}
@@ -93,7 +91,6 @@ def load_loon() -> dict:
     return {
         "sections": sec,
         "filters": filters,
-        "filter_sources": filter_sources,
         "groups": groups,
         "ssid": ssid,
         "remote_rules": remote_rules,
@@ -199,73 +196,41 @@ def check_home_and_away(loon: dict, failures: list[str]) -> None:
 
 def check_qx_parity(loon: dict, failures: list[str]) -> None:
     qx = load_qx_groups()
-    loon_groups, filters, filter_sources = loon["groups"], loon["filters"], loon["filter_sources"]
-    # Intentional client-native US group boundary:
-    # - Loon fallback cannot nest policy groups, so 🇺🇸 美国节点 takes [US_Sub1_Filter, US_Sub2_Filter]
-    #   directly in priority order (32 base groups total, true automatic Sub1 -> Sub2 1x failover).
-    # - QX available only accepts servers and a single resource-tag-regex, so 🇺🇸 美国节点 is static over
-    #   two child url-latency-benchmark groups (🇺🇸 美国 · Sub1自动, 🇺🇸 美国 · Sub2兜底).
-    qx_us_children = {"🇺🇸 美国 · Sub1自动", "🇺🇸 美国 · Sub2兜底"}
-    qx_base_order = [name for name in qx if name not in qx_us_children]
-    if set(loon_groups) != set(qx_base_order):
+    loon_groups, filters = loon["groups"], loon["filters"]
+    if set(loon_groups) != set(qx):
         failures.append(
-            f"Loon base groups differ from QX base groups: missing {sorted(set(qx_base_order) - set(loon_groups))}, "
-            f"extra {sorted(set(loon_groups) - set(qx_base_order))}"
+            f"Loon base groups differ from QX base groups: missing {sorted(set(qx) - set(loon_groups))}, "
+            f"extra {sorted(set(loon_groups) - set(qx))}"
         )
-    elif list(loon_groups) != qx_base_order:
+    elif list(loon_groups) != list(qx):
         failures.append(
-            f"Loon base group order differs from QX base group order: {list(loon_groups)} != {qx_base_order}"
+            f"Loon base group order differs from QX base group order: {list(loon_groups)} != {list(qx)}"
         )
-    # Sub2 isolation on Loon Remote Filters: only US_Sub2_Filter may bind Sub2.
-    for fname, source in filter_sources.items():
-        want_source = "Sub2" if fname == "US_Sub2_Filter" else "Sub"
-        if source != want_source:
-            failures.append(f"Loon [Remote Filter] {fname}: source {source!r} != {want_source!r}")
     for name, (qx_kind, qx_members, regex, qx_opts) in qx.items():
-        if name in qx_us_children:
+        if name not in loon_groups:
             continue
-        loon_name = name
-        if loon_name not in loon_groups:
-            continue
-        kind, members, opts = loon_groups[loon_name]
-        if loon_name == "🇺🇸 美国节点":
-            if kind != "fallback" or members != ["US_Sub1_Filter", "US_Sub2_Filter"]:
-                failures.append(
-                    f"Loon {loon_name!r} must be fallback over [US_Sub1_Filter, US_Sub2_Filter], "
-                    f"got kind={kind!r}, members={members!r}"
-                )
-            if opts.get("interval") != "180" or opts.get("max-timeout") != "3000":
-                failures.append(
-                    f"Loon {loon_name!r} fallback must set interval=180 and max-timeout=3000, got {opts}"
-                )
-            # Verify Loon US_Sub1_Filter and US_Sub2_Filter regexes stay in exact parity with QX US child groups.
-            if filters.get("US_Sub1_Filter") != qx["🇺🇸 美国 · Sub1自动"][2]:
-                failures.append("Loon US_Sub1_Filter regex differs from QX 🇺🇸 美国 · Sub1自动")
-            if filters.get("US_Sub2_Filter") != qx["🇺🇸 美国 · Sub2兜底"][2]:
-                failures.append("Loon US_Sub2_Filter regex differs from QX 🇺🇸 美国 · Sub2兜底")
-            continue
+        kind, members, opts = loon_groups[name]
         if kind != QX_KINDS[qx_kind]:
-            failures.append(f"{loon_name!r}: kind {kind} != QX {qx_kind}")
+            failures.append(f"{name!r}: kind {kind} != QX {qx_kind}")
         if regex is not None:
             if len(members) != 1 or filters.get(members[0]) != regex:
-                failures.append(f"{loon_name!r}: node filter does not match the QX regex")
-            expected_res = "^Sub2$" if filter_sources.get(members[0]) == "Sub2" else "^Sub$"
-            if qx_opts.get("resource-tag-regex") != expected_res:
-                failures.append(
-                    f"{loon_name!r}: QX resource-tag-regex={qx_opts.get('resource-tag-regex')!r} != {expected_res!r}"
-                )
+                failures.append(f"{name!r}: node filter does not match the QX regex")
+            if "resource-tag-regex" in qx_opts:
+                failures.append(f"{name!r}: single-subscription QX must not pin resource-tag-regex")
         elif members != qx_members:
-            failures.append(f"{loon_name!r}: members {members} != QX {qx_members}")
+            failures.append(f"{name!r}: members {members} != QX {qx_members}")
         for key, value in qx_opts.items():
-            if key == "resource-tag-regex":
-                continue
             if opts.get(key) != value:
-                failures.append(f"{loon_name!r}: {key}={opts.get(key)} != QX {value}")
+                failures.append(f"{name!r}: {key}={opts.get(key)} != QX {value}")
         if kind == "fallback":
             if opts.get("interval") != "180" or opts.get("max-timeout") != "3000":
                 failures.append(
-                    f"{loon_name!r}: Loon fallback must set interval=180 and max-timeout=3000, got {opts}"
+                    f"{name!r}: Loon fallback must set interval=180 and max-timeout=3000, got {opts}"
                 )
+    if loon_groups.get("🇺🇸 美国节点", ("", [], {}))[:2] != ("select", ["US_Filter"]):
+        failures.append(
+            f"Loon 🇺🇸 美国节点 must be select over [US_Filter], got {loon_groups.get('🇺🇸 美国节点')}"
+        )
 
 
 def wrapped(loon: dict, policy: str) -> str:

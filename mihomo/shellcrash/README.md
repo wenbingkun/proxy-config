@@ -8,8 +8,8 @@
 - ShellCrash 继续负责端口、DNS、TUN、sniffer、控制器、管理密钥和防火墙。
 - 真实订阅 URL 只保存在路由器本地，不进入 Git。
 
-因此必须保持 ShellCrash 的默认“配置覆写”开启。两个 `config-router*.template.yaml`
-都是策略模板，不能在禁用覆写模式下作为完整 Mihomo 配置直接运行。
+因此必须保持 ShellCrash 的默认“配置覆写”开启。`config-router.template.yaml`
+是策略模板，不能在禁用覆写模式下作为完整 Mihomo 配置直接运行。
 
 ## 1. 检查设备状态
 
@@ -41,17 +41,12 @@ python3 scripts/build_router_config.py
 python3 scripts/build_router_config.py --check
 ```
 
-生成两个公开模板：
-
-- `mihomo/shellcrash/config-router-single.template.yaml`：只有 `Sub`；
-- `mihomo/shellcrash/config-router.template.yaml`：包含 `Sub` 和 `Sub2`。
-
-两个模板都：
+生成公开模板 `mihomo/shellcrash/config-router.template.yaml`（单订阅 `Sub`），该模板：
 
 - 来自现有 `mihomo/verge/config.yaml`，不是第二份手工维护的配置；
 - 展开了 YAML 锚点和合并键，避免 ShellCrash 拆分区块后引用失效；
 - 只包含 ShellCrash 默认覆写流程会保留的策略区块；
-- 只使用对应数量的公开占位 URL，通过 Mihomo 校验后才允许提交。
+- 只使用公开占位 URL，通过 Mihomo 校验后才允许提交。
 
 ## 3. 全新安装
 
@@ -76,8 +71,7 @@ cp providers.env.example "$CRASHDIR/private/providers.env"
 chmod 600 "$CRASHDIR/private/providers.env"
 ```
 
-编辑 `providers.env`，设置实际的 `SHELLCRASH_DIR` 和 `SUB_URL_1`。
-`SUB_URL_2` 可选：留空时脚本自动下载单订阅模板；填写后自动使用双订阅模板。
+编辑 `providers.env`，设置实际的 `SHELLCRASH_DIR` 和 `SUB_URL_1`（单订阅架构不支持 `SUB_URL_2`，若从旧双订阅迁移请清空或删除 `SUB_URL_2`）。
 不要把该文件放回仓库或发送到日志。
 
 后续更新会依次检查 ShellCrash 运行时的 `CrashCore`，以及持久目录中的
@@ -95,35 +89,30 @@ chmod 700 /path/to/deploy_shellcrash_config.sh
 ```
 
 路由器无法访问 `raw.githubusercontent.com` 时，可以在 `providers.env` 中临时把
-`TEMPLATE_URL` 指向 jsDelivr 上的**固定提交**（不要用会被缓存的 `@main`），模板文件须与订阅数一致。
-下面两行**只选一行**并替换 `<commit>`，不要同时复制，否则后一行会覆盖前一行：
+`TEMPLATE_URL` 指向 jsDelivr 上的**固定提交**（不要用会被缓存的 `@main`）：
 
 ```sh
-# 单订阅（SUB_URL_2 为空）
-TEMPLATE_URL='https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@<commit>/mihomo/shellcrash/config-router-single.template.yaml'
-# 双订阅
 TEMPLATE_URL='https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@<commit>/mihomo/shellcrash/config-router.template.yaml'
 ```
 
 这是固定版本的应急方式：之后每次部署都只会拿到该提交的模板，不会跟进 `main` 上的后续策略更新。
 需要更新时手动改成新的提交，或在网络恢复后删除这一行，恢复默认的 `main` 来源。
 
-部署脚本会按顺序执行以下 10 步：
+部署脚本会按顺序执行以下 9 步：
 
 1. **加锁并下载模板**：用 `curl` 下载公开模板到临时目录（依赖 `curl`，不再回退 `wget`）。
    - 下载超时为连接 15 秒、总时长 120 秒（只覆盖下载阶段，不是整次部署总时限）；失败只报 `curl` 退出码（28 为超时），不打印模板 URL，并在停止服务或替换当前配置前退出。
-   - 若配置了可选的 `TEMPLATE_SHA256`，会在加锁前先检查摘要格式和 `sha256sum` 可用性，下载后严格比对（切换单/双订阅或更换模板提交时记得同步更新或清空它）。
-2. **校验占位符**：核对模板与单/双订阅模式一致，且每个必需占位符只出现一次。
+   - 若配置了可选的 `TEMPLATE_SHA256`，会在加锁前先检查摘要格式和 `sha256sum` 可用性，下载后严格比对（更换模板提交时记得同步更新或清空它）。
+2. **校验占位符**：核对模板仅含一次 `SUB_URL_1` 占位符且不含 `SUB_URL_2` 占位符。
 3. **注入订阅**：把真实订阅 URL 注入模板，全程不写入日志。
 4. **内核预检**：用设备上的 Mihomo / `CrashCore` 执行 `-t` 校验语法。
-5. **按需失效旧缓存**：备份当前配置，并对比新旧配置中的 `Sub` / `Sub2` URL；只有 URL 变动、新增或移除时，才停止 ShellCrash、临时备份并清掉对应的 `cache/proxy-providers/sub.yaml` 或 `sub2.yaml`，未变动的缓存保持不动。
+5. **按需失效旧缓存**：备份当前配置，并对比新旧配置中的 `Sub` URL（若旧配置来自历史双订阅，同步清理遗留的 `sub2.yaml`）；只有 URL 变动或移除旧 `Sub2` 时，才停止 ShellCrash、临时备份并清掉对应缓存，未变动的 `sub.yaml` 保持不动。
 6. **原子替换配置**：原子写入 `$CRASHDIR/yamls/config.yaml`；若 `command.env` 显式定义了独立 `TMPDIR`（非 `/`、非 `/tmp`），同步清掉陈旧的 `$TMPDIR/error.yaml`。
 7. **启动并巡检状态**：调用 ShellCrash 启动服务，并在启动后、等待后与 provider 校验后反复检查 `$TMPDIR/error.yaml`（ShellCrash 覆写校验失败回退基础配置的标记）和 `CrashCore` 进程是否存活。
-8. **等待节点就绪**：对新增或 URL 变化的 provider，等待缓存生成并确认至少包含一个节点。
+8. **等待节点就绪**：对新增或 URL 变化的 `Sub` provider，等待缓存生成并确认至少包含一个节点。
 9. **异常自动回滚**：一旦遇到启动失败、`error.yaml` 覆写回退、`CrashCore` 退出或 provider 超时，立即停止核心，把失败现场存到受控临时目录（`$deploy_tmp_dir/error.yaml`，权限 `600`），恢复上一份配置与被失效的旧缓存并重启旧配置。
    - 旧配置也起不来或重启后再次出现 `error.yaml` 时，脚本会保留恢复材料并明确报错；全新安装没有旧配置可回滚时，检测到 `error.yaml` 也会停掉核心，不会静默停在基础配置上。
    - 路由器 `/tmp` 通常是内存盘（tmpfs），想在回滚失败后跨重启留住现场，可在 `providers.env` 里设置 `SHELLCRASH_TMP_ROOT` 指向持久卷目录。
-10. **清理失效的美区固定选择缓存**：若配置中 `🇺🇸 美国节点` 为 `fallback` 且 `ShellCrash.cfg` 配置了 `db_port`，脚本会在启动成功后按 `SHELLCRASH_RECONCILE_WAIT`（默认 10 秒）轮询本机控制接口（`-q --noproxy '*'` 强制直连本机，避免代理环境变量泄漏鉴权头），并在截止边界补做一次限时最终查询以覆盖慢订阅在末次等待期间完成 `store-selected` 恢复的场景；仅当严格校验后的响应确认 `type=Fallback` 且存在**不在当前候选列表内**的旧 `fixed` 名称（例如从旧版 `select` 或旧嵌套子组升级时残留）时，自动调用 `DELETE /proxies/%F0%9F%87%BA%F0%9F%87%B8%20%E7%BE%8E%E5%9B%BD%E8%8A%82%E7%82%B9` 恢复自动故障转移，保留合法手动锁定及其他策略组的选择记忆（若本机控制接口不可达、认证文件准备失败，或截至等待窗口结束仍未出现 `fixed` 缓存，均会明确提示手动清理命令与 `SHELLCRASH_RECONCILE_WAIT` 调整方式，不会静默忽略，也不会错误回滚或报部署失败）。
 
 本次部署的自动回滚备份位于：
 
@@ -133,9 +122,19 @@ $CRASHDIR/yamls/config.yaml.bak.proxy-config
 
 注意它**只服务于本次部署**，下次一跑就会覆盖，不能当长期回滚点。需要手工回滚或做回滚演练时，务必在**部署前**另存一份固定备份并记下哈希。
 
-下载、占位符检查或 Mihomo `-t` 校验失败时，当前运行配置毫发无损。平时换机场、单订阅切双订阅或切回单订阅，直接改 `providers.env` 重跑脚本就行，不用手动停 ShellCrash 或清缓存。
+下载、占位符检查或 Mihomo `-t` 校验失败时，当前运行配置毫发无损。平时换机场或从历史双订阅迁移到单订阅，直接改 `providers.env` 重跑脚本就行，不用手动停 ShellCrash 或清缓存。
 
-provider 获取默认最多等 60 秒（可在 `providers.env` 里用 `SHELLCRASH_PROVIDER_WAIT` 调整）。如果机场后台没开「订阅导入 / 客户端导入」开关、链接失效，或路由器连不上订阅地址，脚本会明确指出是 `Sub`、`Sub2` 还是两者都失败，并自动回滚，错误日志不会泄漏订阅 URL。
+### 从旧双订阅或 `config-router-single.template.yaml` 迁移与回滚
+
+- **路径映射**：历史 `mihomo/shellcrash/config-router-single.template.yaml` 已合并为唯一的 `mihomo/shellcrash/config-router.template.yaml`。
+- **升级步骤**：
+  1. 先对现有 `$CRASHDIR/yamls/config.yaml`、`$CRASHDIR/private/providers.env` 与部署脚本做固定备份；
+  2. 将仓库最新版 `mihomo/shellcrash/deploy.sh` 覆盖到路由器部署脚本路径，清空或移除 `providers.env` 中的 `SUB_URL_2`；若此前配置了自定义 `TEMPLATE_URL`（含 jsDelivr 固定提交）或定时任务，一并切到 `config-router.template.yaml` 并同步更新/清空 `TEMPLATE_SHA256`；
+  3. 重跑部署脚本（脚本会自动清理遗留的 `cache/proxy-providers/sub2.yaml`）；
+  4. 部署完成后在面板核对 `🇺🇸 美国节点` 的当前选中项：**该组静态首项为 `REJECT`**，若为全新部署或旧 `store-selected` 选择已失效，务必手动选定目标美区节点。
+- **回滚步骤**：若需退回历史双订阅，先暂停 ShellCrash 定时更新任务（避免旧脚本再次向已变动的 `main` 默认路径拉取模板），还原部署前固定备份的 `deploy_shellcrash_config.sh`、`providers.env` 与 `yamls/config.yaml`（或恢复单次自动备份 `yamls/config.yaml.bak.proxy-config`）后重启 ShellCrash；如需重新启用定时更新，须先在 `providers.env` 中将 `TEMPLATE_URL` 固定到迁移前的旧提交并同步核对/更新 `TEMPLATE_SHA256`，确认无误后再恢复定时任务。
+
+provider 获取默认最多等 60 秒（可在 `providers.env` 里用 `SHELLCRASH_PROVIDER_WAIT` 调整）。如果机场后台没开「订阅导入 / 客户端导入」开关、链接失效，或路由器连不上订阅地址，脚本会明确指出 `Sub` 获取失败并自动回滚，错误日志不会泄漏订阅 URL。
 
 ## 6. 配置定时更新
 
@@ -196,4 +195,4 @@ python3 tests/test_deploy_shellcrash.py
 - **信号与失败回滚**：收到 `HUP` / `INT` / `TERM` 或执行失败时，在部署事务内先停核心、恢复旧配置与变更的订阅缓存，再重启旧配置；恢复失败会明确报错并保留临时恢复材料（不代表真实设备已恢复）。全新安装无旧配置可回滚时，失败会停掉核心并保留新配置供人工启动。
 - **断电 / `SIGKILL` 限制**：`SIGKILL` 和意外断电无法触发信号回滚；后续旧锁回收也不等于自动还原断电前的事务，仍需核对部署前的固定备份与当前配置。
 
-> **`🇺🇸 美国节点` 自动故障转移与空组行为**：双订阅模板中 `Sub2` 已在 provider 级剔除高倍率节点且仅由 `🇺🇸 美国节点`（单层 `fallback`、`proxies: [REJECT]`、`use: [Sub, Sub2]`）引用，其余全部策略组仅用 `Sub`（保持 32 基础组 + 显式 `GLOBAL` 组；单订阅模板自动裁为 `use: [Sub]`）。`🇺🇸 美国节点` 正常态跳过首位 `REJECT` 并按序优先 `Sub` 美区节点，仅当 `Sub` 美区全不可用或为空时自动切至 `Sub2` 1x 美区；订阅为空、过滤全空或节点全挂时严格回落 `REJECT` 而不隐式回退 `COMPATIBLE` / 直连（同时保护引用 `🇺🇸 美国节点` 的 12 个策略组；其余 14 个无静态 `REJECT` 的 `use:` 组不在该保证范围内）。
+> **`🇺🇸 美国节点` 手动固定选择与空组行为**：单订阅模板仅包含 `Sub`（保持 32 基础组 + 显式 `GLOBAL` 组），`🇺🇸 美国节点` 为 `select`（`proxies: [REJECT]`、`use: [Sub]`），日常可在面板中手动固定到实测最稳的美区节点；静态首位 `REJECT` 确保订阅为空或过滤无命中时严格拒绝，而非隐式回退 `COMPATIBLE` / 直连（同时保护引用 `🇺🇸 美国节点` 的 12 个策略组；其余 14 个无静态 `REJECT` 的 `use:` 组不在该保证范围内）。

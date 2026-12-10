@@ -22,9 +22,8 @@ https://raw.githubusercontent.com/wenbingkun/proxy-config/main/quantumultx/boots
 
 ```ini
 [server_remote]
-# 将下面注释去掉，替换为你的真实机场订阅链接（非美策略组通过 resource-tag-regex=^Sub$ 严格绑定 Sub，仅美区兜底子组通过 ^Sub2$ 使用 Sub2 的 1x 节点；请务必保持 tag 为 Sub / Sub2）
-# https://your-subscription-url.com/api/v1/client/subscribe?token=your-token, tag=Sub, update-interval=86400, opt-parser=true, enabled=true
-# https://your-subscription-url.com/api/v1/client/subscribe2?token=your-token, tag=Sub2, update-interval=86400, opt-parser=true, enabled=false
+# 将下面注释去掉，替换为你的真实机场订阅链接（单订阅架构，tag 可自由命名）
+# https://your-subscription-url.com/api/v1/client/subscribe?token=your-token, tag=机场订阅, update-interval=86400, opt-parser=true, enabled=true
 
 [mitm]
 passphrase = # 在设备本地填写 MitM 密码短语
@@ -83,7 +82,7 @@ Safari 超级搜索要求默认搜索引擎设为 DuckDuckGo；App Store 地区�
 
 ## 家庭 / 外出自动切换
 
-与 Loon 相同（见 [Loon 说明](../loon/README.md#家庭--外出自动切换)）：不使用 `running_mode_trigger` 或 `ssid_suspended_list`，运行模式在任何网络下都保持「规则分流」。策略页上方的 32 个基础组与 Loon 同名同序、与路由器同名同集合（因 QX `available` 仅接受节点而不支持嵌套策略组，`🇺🇸 美国节点` 采用原生 `static` 嵌套 `🇺🇸 美国 · Sub1自动` 与 `🇺🇸 美国 · Sub2兜底` 两个自动测速子组，默认首位 `Sub1` 自动测速、异常时可一键切至 `Sub2` 1x 兜底，两子组排在 32 基础组之后；非美组严格以 `resource-tag-regex=^Sub$` 绑定主订阅），在这些组里选择节点。规则实际引用的是排在最后的 16 个「· 自动」ssid 策略（如 `🤖 人工智能 · 自动`、`🐟 兜底分流 · 自动`、`🇭🇰 香港节点 · 自动`）：
+与 Loon 相同（见 [Loon 说明](../loon/README.md#家庭--外出自动切换)）：不使用 `running_mode_trigger` 或 `ssid_suspended_list`，运行模式在任何网络下都保持「规则分流」。策略页上方的 32 个基础组与 Loon 同名同序、与路由器同名同集合（`🇺🇸 美国节点` 为 `static` 手动固定选择，其余地区组自动测速），在这些组里选择节点。规则实际引用的是排在最后的 16 个「· 自动」ssid 策略（如 `🤖 人工智能 · 自动`、`🐟 兜底分流 · 自动`、`🇭🇰 香港节点 · 自动`）：
 
 - 连上家里 Wi-Fi：走 DIRECT，交给路由器上的 ShellCrash 分流；
 - 其他 Wi-Fi 与蜂窝：走同名基础组，即原来在 QX 里选好的节点。
