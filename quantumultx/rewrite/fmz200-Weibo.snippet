@@ -16,6 +16,9 @@
 # Source: https://raw.githubusercontent.com/fmz200/wool_scripts/5d5f63fcf98bc69d5f8f1b1bae6f86a01ee4bb97/QuantumultX/rewrite/weibo.snippet
 # Source SHA-256: c8b47d5f2e990f065d98cac2d70d5866c97443d23d96a8393607b13a464e9b29
 # Local change (2026-10-07): limit MitM to the finite host set covered by active URL rules.
+# Local change (2026-12-12): Keywos/rule repo was deleted (HTTP 404); repoint the 3 WeiboOverseas
+#   script lines to fmz200/wool_scripts@3e778e676b8850862f4dd6501f0931e2ab3dc5b5/Scripts/weibo/weibo_lite.js
+#   (byte-identical copy, SHA-256: 99ec4f40821f4eaf88caf98c1608a76b3c9d99d2a5e268c5e28767f11fd52901).
 # Changes (2026-10-06):
 #   - removed 1 line(s) matching appicon
 #   - pinned 1x https://github.com/fmz200/wool_scripts/raw/main/ -> 5d5f63f
@@ -78,9 +81,9 @@ host, bootpreload.uve.weibo.com, reject
 # 微博轻享版banner广告
 ^https?:\/\/weibointl\.api\.weibo\.cn\/portal\.php\?a=trends& WeiboOverseas url-and-header jsonjq-response-body 'del(.data.banner, .data.native_content) | if (.data.order | type) == "array" then .data.order |= map(select(. != "native_content")) else . end'
 # 趋势页 | 开屏广告 | 用户中心 | 热搜置顶 | 我的页面 尊享专属 | 瀑布流去广告
-^https?:\/\/weibointl\.api\.weibo\.cn\/portal\.php\?(ct=(feed&a=trends|user&a=get_searching_info)|a=(get_coopen_ads|user_center|search_topic|open_app&auth|icon_center)) WeiboOverseas url-and-header script-response-body https://raw.githubusercontent.com/Keywos/rule/a06d921d370ad6fca9e972a3f76e64d90bc8cfae/script/weibo_us/js/index.js
-^https?:\/\/api\.weibo\.cn\/\d\/statuses\/.*timeline WeiboOverseas url-and-header script-response-body https://raw.githubusercontent.com/Keywos/rule/a06d921d370ad6fca9e972a3f76e64d90bc8cfae/script/weibo_us/js/index.js
-^https?:\/\/sdkapp\.uve\.weibo\.com\/interface\/sdk\/sdkad\.php WeiboOverseas url-and-header script-response-body https://raw.githubusercontent.com/Keywos/rule/a06d921d370ad6fca9e972a3f76e64d90bc8cfae/script/weibo_us/js/index.js
+^https?:\/\/weibointl\.api\.weibo\.cn\/portal\.php\?(ct=(feed&a=trends|user&a=get_searching_info)|a=(get_coopen_ads|user_center|search_topic|open_app&auth|icon_center)) WeiboOverseas url-and-header script-response-body https://raw.githubusercontent.com/fmz200/wool_scripts/3e778e676b8850862f4dd6501f0931e2ab3dc5b5/Scripts/weibo/weibo_lite.js
+^https?:\/\/api\.weibo\.cn\/\d\/statuses\/.*timeline WeiboOverseas url-and-header script-response-body https://raw.githubusercontent.com/fmz200/wool_scripts/3e778e676b8850862f4dd6501f0931e2ab3dc5b5/Scripts/weibo/weibo_lite.js
+^https?:\/\/sdkapp\.uve\.weibo\.com\/interface\/sdk\/sdkad\.php WeiboOverseas url-and-header script-response-body https://raw.githubusercontent.com/fmz200/wool_scripts/3e778e676b8850862f4dd6501f0931e2ab3dc5b5/Scripts/weibo/weibo_lite.js
 
 # 私信中绿洲的擦边诱导推广
 ^https:\/\/weibointl\.api\.weibo\.cn\/portal\.php\?a=treehole&auth= url reject-dict
