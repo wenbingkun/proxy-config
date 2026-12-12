@@ -121,8 +121,11 @@ def check(failures: list[str]) -> dict[str, list[str]]:
     for key in ("running_mode_trigger", "ssid_suspended_list"):
         if key in general:
             failures.append(f"QX [general] must not set {key}: home routing uses ssid policies")
-    if general_map.get("server_check_url") != "https://www.gstatic.com/generate_204":
-        failures.append("QX [general] server_check_url must be https://www.gstatic.com/generate_204")
+    if general_map.get("server_check_url") != "http://www.gstatic.com/generate_204":
+        failures.append(
+            "QX [general] server_check_url must be http://www.gstatic.com/generate_204 "
+            "(QX rejects https:// with 'malformed server check URL')"
+        )
     if general_map.get("server_check_timeout") != "3000":
         failures.append("QX [general] server_check_timeout must be 3000")
 
