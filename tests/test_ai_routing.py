@@ -14,6 +14,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 AI = "🤖 人工智能"
 MOBILE_AI = AI + " · 自动"
+SOCIAL = "🌐 社交平台"
+MOBILE_SOCIAL = SOCIAL + " · 自动"
 
 # Core, authentication and content examples are independent of the rule-source list.
 AI_CASES = (
@@ -101,6 +103,10 @@ AI_CASES = (
     "fish.audio",
     "accounts.spacexsi.com",
     "accounts.spacex.ai",
+)
+# Meta AI / Muse share auth & account flows with Meta social domains, so route them together.
+META_SOCIAL_CASES = (
+    "meta.ai",
     "muse.ai",
     "hatch.metaaivm.com",
     "www.llama.com",
@@ -279,10 +285,15 @@ def main() -> None:
     for name in (*configs, "qx", "loon", "surge"):
         records = mihomo_records(ROOT / name) if name in configs else mobile_records(name)
         expected = MOBILE_AI if name in {"qx", "loon"} else AI
+        expected_social = MOBILE_SOCIAL if name in {"qx", "loon"} else SOCIAL
         for host in AI_CASES:
             assert first_policy(records, host) == expected, (name, host, first_policy(records, host))
+        for host in META_SOCIAL_CASES:
+            assert first_policy(records, host) == expected_social, (name, host, first_policy(records, host))
         for host in SHARED_CONTROLS:
             assert first_policy(records, host) not in {AI, MOBILE_AI}, (name, host)
+        for host in ("evil-metaaiusercontent.com", "evil-ecto1usercontent.com"):
+            assert first_policy(records, host) not in {SOCIAL, MOBILE_SOCIAL}, (name, host)
         # A broad Google rule moved ahead of the real records must expose the original misroute.
         moved = [(entry, "wrong-google") for entry in OVERLAPS["Google"]] + records
         assert first_policy(moved, "appsgenaiserver-pa.googleapis.com") != expected
@@ -297,9 +308,10 @@ def main() -> None:
         lines = (ROOT / name).read_text().splitlines()
         copilot = [s for s in lines if "/Copilot/Copilot.list," in s]
         assert len(copilot) == 1 and "tag=Microsoft Copilot," in copilot[0], name
-    print(f"AI routing contracts passed: {len(AI_CASES)} positives, {len(SHARED_CONTROLS)} "
-          f"shared/spoof and {len(EXACT_CONTROLS)} exact-host controls, "
-          f"{len(configs) + 3} production configs and priority mutations.")
+    print(f"AI routing contracts passed: {len(AI_CASES)} AI positives, {len(META_SOCIAL_CASES)} "
+          f"Meta-social positives, {len(SHARED_CONTROLS)} shared/spoof and "
+          f"{len(EXACT_CONTROLS)} exact-host controls, {len(configs) + 3} production configs "
+          f"and priority mutations.")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,14 @@ domain_suffix:
   - fbwat.ch
   - tfbnw.net
   - atmeta.com
+  # Keep Meta AI / Muse on the same exit as Meta auth & social services to avoid cross-ASN login splits.
+  - meta.ai
+  - metaaivm.com
+  - muse.ai
+  - llama.com
+  - metaaiusercontent.com
+  - ecto1usercontent.com
+  - meta-agents-apps.workers.dev
   - bsky.app
   - pixiv.net
   - redditspace.com
