@@ -367,6 +367,7 @@ rule-providers:
   Lan: {type: http, behavior: ipcidr, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/lancidr.txt", path: ./cache/rulesets/Lan.yaml}
   LocalNetwork: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/local_network.yaml", path: ./cache/rulesets/LocalNetwork.yaml}
   DownloadExtra: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/download_extra.yaml", path: ./cache/rulesets/DownloadExtra.yaml}
+  DirectExtra: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/direct_extra.yaml", path: ./cache/rulesets/DirectExtra.yaml}
   # Separate the direct cache from the old list, which also matched Steam store assets.
   SteamDownload: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/steam_download.yaml", path: ./cache/rulesets/SteamDownloadDirect.yaml}
   IntlBrokers: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/intl_brokers.yaml", path: ./cache/rulesets/IntlBrokers.yaml}
@@ -387,6 +388,7 @@ rules:
   - RULE-SET,LocalNetwork,DIRECT,no-resolve
   - RULE-SET,Lan,DIRECT,no-resolve
   - RULE-SET,DownloadExtra,DIRECT,no-resolve
+  - RULE-SET,DirectExtra,DIRECT,no-resolve
   - RULE-SET,IntlBrokers,🇭🇰 香港节点,no-resolve
   - RULE-SET,HkBanks,DIRECT,no-resolve
   # Keep the known DeFi domain ahead of the upstream advertising keyword.
