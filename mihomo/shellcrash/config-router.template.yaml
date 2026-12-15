@@ -834,6 +834,13 @@ rule-providers:
     interval: 86400
     url: https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/download_extra.yaml
     path: ./cache/rulesets/DownloadExtra.yaml
+  DirectExtra:
+    type: http
+    behavior: classical
+    format: yaml
+    interval: 86400
+    url: https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/direct_extra.yaml
+    path: ./cache/rulesets/DirectExtra.yaml
   SteamDownload:
     type: http
     behavior: classical
@@ -912,6 +919,7 @@ rules:
 - RULE-SET,LocalNetwork,DIRECT,no-resolve
 - RULE-SET,Lan,DIRECT,no-resolve
 - RULE-SET,DownloadExtra,DIRECT,no-resolve
+- RULE-SET,DirectExtra,DIRECT,no-resolve
 - RULE-SET,IntlBrokers,🇭🇰 香港节点,no-resolve
 - RULE-SET,HkBanks,DIRECT,no-resolve
 - DOMAIN-SUFFIX,pancakeswap.finance,💰 加密货币

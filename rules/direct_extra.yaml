@@ -1,0 +1,8 @@
+domain_suffix:
+  # VPS providers whose WHMCS / MaxMind Fraud checks flag shared datacenter proxies;
+  # verified direct-reachable from mainland China Telecom (unpoisoned DNS, HTTPS OK, 2026-12-15).
+  # Note: bandwagonhost.com is DNS-poisoned / blocked on mainland ISP and stays proxied.
+  - dmit.io
+  - bwh81.net
+  - bwh88.net
+  - bwh89.net

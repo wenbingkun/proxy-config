@@ -127,6 +127,12 @@ REQUIRED_LOCAL_DOMAINS = {
         "just-dance.com",
         "justdancenow.com",
     },
+    ROOT / "rules" / "direct_extra.yaml": {
+        "dmit.io",
+        "bwh81.net",
+        "bwh88.net",
+        "bwh89.net",
+    },
     ROOT / "rules" / "hk_banks.yaml": {
         "wise.com",
         "transferwise.com",
@@ -242,6 +248,16 @@ def assert_domain_only_providers(path: Path) -> None:
     assert rule_sets.index("IntlBrokers") < rule_sets.index("HkBanks"), (
         f"{path.relative_to(ROOT)}: IntlBrokers must precede HkBanks so subdomain overrides work"
     )
+    assert "DirectExtra" in providers, (
+        f"{path.relative_to(ROOT)} is missing DirectExtra"
+    )
+    assert "RULE-SET,DirectExtra,DIRECT" in rules, (
+        f"{path.relative_to(ROOT)} is missing DirectExtra routing"
+    )
+    for later in ("AdGuard", "ProxyLite"):
+        assert rule_sets.index("DirectExtra") < rule_sets.index(later), (
+            f"{path.relative_to(ROOT)}: DirectExtra must precede {later}"
+        )
 
 
 def assert_local_domain_coverage() -> None:
@@ -262,6 +278,11 @@ def assert_local_domain_coverage() -> None:
     stack_overflow = load_yaml(ROOT / "rules" / "stack_overflow.yaml")
     assert "stack.imgur.com" not in stack_overflow.get("domain", []), (
         "stack.imgur.com must be covered by the shared Imgur social-media suffix rule"
+    )
+    direct_extra = load_yaml(ROOT / "rules" / "direct_extra.yaml")
+    direct_all = set(direct_extra.get("domain_suffix", [])) | set(direct_extra.get("domain", []))
+    assert "bandwagonhost.com" not in direct_all, (
+        "bandwagonhost.com is blocked/DNS-poisoned on mainland ISP and must stay proxied"
     )
 
 
