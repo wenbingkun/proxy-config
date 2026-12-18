@@ -848,6 +848,13 @@ rule-providers:
     interval: 86400
     url: https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/steam_download.yaml
     path: ./cache/rulesets/SteamDownloadDirect.yaml
+  SteamDirect:
+    type: http
+    behavior: classical
+    format: yaml
+    interval: 86400
+    url: https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/steam_direct.yaml
+    path: ./cache/rulesets/SteamDirect.yaml
   IntlBrokers:
     type: http
     behavior: classical
@@ -913,6 +920,7 @@ rule-providers:
     path: ./cache/rulesets/GameExtra.yaml
 rules:
 - RULE-SET,SteamDownload,DIRECT,no-resolve
+- RULE-SET,SteamDirect,DIRECT,no-resolve
 - PROCESS-NAME,steam.exe,🎮 游戏平台
 - PROCESS-NAME,steamwebhelper.exe,🎮 游戏平台
 - PROCESS-NAME,steamservice.exe,🎮 游戏平台

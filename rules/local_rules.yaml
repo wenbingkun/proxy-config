@@ -19,6 +19,11 @@ rule_sets:
     source: steam_download.yaml
     clash_policy: DIRECT
     qx_policy: 🎮 游戏平台
+  - id: steam_direct
+    title: Steam 登录与联机直连规则
+    source: steam_direct.yaml
+    clash_policy: DIRECT
+    qx_policy: DIRECT
   - id: intl_brokers
     title: 国际券商走香港节点规则
     source: intl_brokers.yaml

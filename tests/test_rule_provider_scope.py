@@ -133,6 +133,10 @@ REQUIRED_LOCAL_DOMAINS = {
         "bwh88.net",
         "bwh89.net",
     },
+    ROOT / "rules" / "steam_direct.yaml": {
+        "cm.steampowered.com",
+        "steamserver.net",
+    },
     ROOT / "rules" / "hk_banks.yaml": {
         "wise.com",
         "transferwise.com",
@@ -155,6 +159,10 @@ REQUIRED_LOCAL_EXACT_DOMAINS = {
     ROOT / "rules" / "hk_banks.yaml": {
         "hsbc.edge.sdk.awswaf.com",
         "cdnhsbcrhostorage.azureedge.net",
+    },
+    ROOT / "rules" / "steam_direct.yaml": {
+        "api.steampowered.com",
+        "login.steampowered.com",
     },
 }
 
@@ -257,6 +265,16 @@ def assert_domain_only_providers(path: Path) -> None:
     for later in ("AdGuard", "ProxyLite"):
         assert rule_sets.index("DirectExtra") < rule_sets.index(later), (
             f"{path.relative_to(ROOT)}: DirectExtra must precede {later}"
+        )
+    assert "SteamDirect" in providers, (
+        f"{path.relative_to(ROOT)} is missing SteamDirect"
+    )
+    assert "RULE-SET,SteamDirect,DIRECT" in rules, (
+        f"{path.relative_to(ROOT)} is missing SteamDirect routing"
+    )
+    for later in ("Game", "ProxyLite"):
+        assert rule_sets.index("SteamDirect") < rule_sets.index(later), (
+            f"{path.relative_to(ROOT)}: SteamDirect must precede {later}"
         )
 
 
