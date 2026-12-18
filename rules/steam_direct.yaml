@@ -1,0 +1,12 @@
+# Steam Connection Manager (CM) and authentication hosts routed DIRECT to reduce
+# shared proxy IP rate-limiting risk (EResult 84) during login/QR approval, while
+# keeping store.steampowered.com, steamcommunity.com and static assets in 🎮 游戏平台.
+# Verified direct from mainland China Telecom WAN on 2026-12-18 for representative hosts:
+# cmp2-hkg1.steamserver.net:27019, api.steampowered.com, login.steampowered.com
+# (full client login and mobile cellular QR approval pending device verification).
+domain_suffix:
+  - cm.steampowered.com
+  - steamserver.net
+domain:
+  - api.steampowered.com
+  - login.steampowered.com

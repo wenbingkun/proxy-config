@@ -370,6 +370,7 @@ rule-providers:
   DirectExtra: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/direct_extra.yaml", path: ./cache/rulesets/DirectExtra.yaml}
   # Separate the direct cache from the old list, which also matched Steam store assets.
   SteamDownload: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/steam_download.yaml", path: ./cache/rulesets/SteamDownloadDirect.yaml}
+  SteamDirect: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/steam_direct.yaml", path: ./cache/rulesets/SteamDirect.yaml}
   IntlBrokers: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/intl_brokers.yaml", path: ./cache/rulesets/IntlBrokers.yaml}
   HkBanks: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/hk_banks.yaml", path: ./cache/rulesets/HkBanks.yaml}
   AIExtra: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/ai_extra.yaml", path: ./cache/rulesets/AIExtra.yaml}
@@ -382,6 +383,7 @@ rule-providers:
 
 rules:
   - RULE-SET,SteamDownload,DIRECT,no-resolve
+  - RULE-SET,SteamDirect,DIRECT,no-resolve
   - PROCESS-NAME,steam.exe,🎮 游戏平台
   - PROCESS-NAME,steamwebhelper.exe,🎮 游戏平台
   - PROCESS-NAME,steamservice.exe,🎮 游戏平台

@@ -68,7 +68,7 @@ rule-providers:
 - **基础规则与命名**：第三方规则按实际语义命名和使用。Loyalsoldier 的 `private.txt` 其实是私有网络域名清单（不是隐私或广告拦截），所以配置里叫 `PrivateDomain` 并优先直连；它的 `*.txt` 内容包含 YAML `payload`，因此 provider 使用 `format: yaml`。恶意域名由 URLhaus 域名列表提供，交给 `🛡️ 安全防护` 处理。
 - **AI 分流**：使用 MetaCubeX 的 OpenAI、Anthropic、GitHub Copilot、Google Gemini 独立域名集，再由仓库 `AIExtra` 补齐其他服务（如 JetBrains AI / Grazie、沉浸式翻译），避免把整个支付、CDN 或通用云域名都拖进 AI 策略。
 - **游戏与社区分流**：
-  - Windows 和路由器上的 Steam、Epic、PlayStation、Xbox、Nintendo、Battle.net 统一由 `Game` 聚合规则送进 `🎮 游戏平台`，不再重复加载覆盖不全的 Steam 独立 provider；已核验的 Steam 下载 CDN 域名由 `SteamDownload` 排在三条 Steam 进程规则之前直接 `DIRECT`，商店、社区和静态资产（含 `steamcdn-a.akamaihd.net`）留在 `🎮 游戏平台`。
+  - Windows 和路由器上的 Steam、Epic、PlayStation、Xbox、Nintendo、Battle.net 统一由 `Game` 聚合规则送进 `🎮 游戏平台`，不再重复加载覆盖不全的 Steam 独立 provider；已核验的 Steam 下载 CDN（`SteamDownload`）与 Steam CM / 登录认证域名（`SteamDirect`）共同排在三条 Steam 进程规则之前直接 `DIRECT`（下载走直连并降低共享代理出口触发登录/扫码 `Rate Limit Exceeded (84)` 的风险），商店、社区、创意工坊和静态资产（含 `steamcdn-a.akamaihd.net`）留在 `🎮 游戏平台`。
   - Just Dance 新版主机服务（`just-dance.com`）与 Just Dance Now（`justdancenow.com`）由 `GameExtra` 补齐，Ubisoft 登录、`cdn.ubi.com` 内容及 Nintendo 平台域名继续由 `Game` 接管。（QX 没用这个 Clash 聚合 provider，仍保留各平台独立远程规则，通过生成的本地补充规则覆盖 Just Dance。）
   - V2EX（含 `v2ex.co`、`v2ex.pro` 静态资源）与 Linux.do（含 `ldstatic.com` 静态资源）归入 `👨‍💻 开发服务`；Imgur（`imgur.com`、`imgur.io`、`imgurinc.com`）与 `redditspace.com` 归入 `🌐 社交平台`。
 - **DAZN / Cloudflare / Amazon 只用纯域名**：不加载第三方 IP 段，既能按服务域名正常分流，也能避免 Akamai、CloudFront、Cloudflare 等共享 CDN IP 把 JetBrains AI、RevenueCat、Sentry、Intercom、Let's Encrypt CRL、Bing 等无关请求误判成流媒体、电商或开发服务；未命中的共享基础设施请求交给后续通用规则兜底。纯域名版使用独立缓存文件名，升级不会误用原来的 classical 缓存。
