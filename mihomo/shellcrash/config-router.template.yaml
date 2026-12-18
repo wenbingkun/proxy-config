@@ -25,14 +25,14 @@ proxy-groups:
 - name: 🌏 全球加速
   type: select
   proxies:
+  - 🇺🇸 美国节点
+  - 🇯🇵 日本节点
+  - 🇭🇰 香港节点
   - ♻️ 自动选择
   - 🚀 手动切换
-  - 🇭🇰 香港节点
   - 🇨🇳 台湾节点
-  - 🇯🇵 日本节点
   - 🇰🇷 韩国节点
   - 🇸🇬 狮城节点
-  - 🇺🇸 美国节点
   - 🌏 东南亚节点
   - 🌏 亚洲其他节点
   - 🇪🇺 欧洲节点
@@ -45,10 +45,10 @@ proxy-groups:
   type: select
   proxies:
   - 🇺🇸 美国节点
-  - 🇸🇬 狮城节点
   - 🇭🇰 香港节点
-  - 🇨🇳 台湾节点
   - 🇯🇵 日本节点
+  - 🇨🇳 台湾节点
+  - 🇸🇬 狮城节点
   - 🇰🇷 韩国节点
   - 🇪🇺 欧洲节点
   - 🌎 美洲节点
@@ -67,9 +67,9 @@ proxy-groups:
   type: select
   proxies:
   - 🇺🇸 美国节点
-  - 🇸🇬 狮城节点
-  - 🇭🇰 香港节点
   - 🇯🇵 日本节点
+  - 🇭🇰 香港节点
+  - 🇸🇬 狮城节点
   - 🇪🇺 欧洲节点
   - 🌎 美洲节点
   - 🌏 东南亚节点
@@ -103,11 +103,12 @@ proxy-groups:
   type: select
   proxies:
   - 🇺🇸 美国节点
-  - 🇸🇬 狮城节点
   - 🇯🇵 日本节点
   - 🇭🇰 香港节点
+  - 🇸🇬 狮城节点
   - 🇪🇺 欧洲节点
   - 🌎 美洲节点
+  - 🌐 故障转移
   - DIRECT
 - name: 💰 加密货币
   type: select
@@ -125,9 +126,10 @@ proxy-groups:
   type: select
   proxies:
   - 🇺🇸 美国节点
-  - 🇸🇬 狮城节点
   - 🇯🇵 日本节点
   - 🇭🇰 香港节点
+  - 🇸🇬 狮城节点
+  - 🌐 故障转移
   - DIRECT
 - name: 🛒 电商支付
   type: select
@@ -150,17 +152,17 @@ proxy-groups:
   type: select
   proxies:
   - 🇺🇸 美国节点
-  - 🇸🇬 狮城节点
   - 🇯🇵 日本节点
   - 🇭🇰 香港节点
+  - 🇸🇬 狮城节点
   - 🌐 故障转移
 - name: Ⓜ️ 微软服务
   type: select
   proxies:
+  - DIRECT
   - 🇺🇸 美国节点
   - 🇭🇰 香港节点
   - 🇸🇬 狮城节点
-  - DIRECT
 - name: 🇨🇳 国内服务
   type: select
   proxies:
@@ -170,8 +172,10 @@ proxy-groups:
 - name: 📡 网络测速
   type: select
   proxies:
-  - ♻️ 自动选择
   - DIRECT
+  - 🇺🇸 美国节点
+  - ♻️ 自动选择
+  - 🚀 手动切换
 - name: 🛡️ 安全防护
   type: select
   proxies:
@@ -179,14 +183,14 @@ proxy-groups:
   - DIRECT
 - type: select
   proxies:
+  - 🇺🇸 美国节点
+  - 🇯🇵 日本节点
+  - 🇭🇰 香港节点
   - ♻️ 自动选择
   - 🚀 手动切换
-  - 🇭🇰 香港节点
   - 🇨🇳 台湾节点
-  - 🇯🇵 日本节点
   - 🇰🇷 韩国节点
   - 🇸🇬 狮城节点
-  - 🇺🇸 美国节点
   - 🌏 东南亚节点
   - 🌏 亚洲其他节点
   - 🇪🇺 欧洲节点

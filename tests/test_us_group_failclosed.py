@@ -41,6 +41,7 @@ EXPECTED_US_DIRECT_CONSUMERS = [
     "🍎 苹果服务",
     "🌌 谷歌服务",
     "Ⓜ️ 微软服务",
+    "📡 网络测速",
     "🐟 兜底分流",
 ]
 EXPECTED_BASE_GROUP_ORDER = [
@@ -191,7 +192,7 @@ def assert_us_failclosed_contract(data: dict, label: str) -> None:
         elif use:
             raise AssertionError(f"{label}: non-provider group {gname!r} must not set use={use!r}")
 
-    # 3. Consumer boundary check (exact 12 business direct consumers, 0 indirect, 0 rules referencing US directly)
+    # 3. Consumer boundary check (exact 13 business direct consumers, 0 indirect, 0 rules referencing US directly)
     business_groups = [g for g in groups if g["name"] != GLOBAL_GROUP]
     direct = [g["name"] for g in business_groups if US_GROUP in (g.get("proxies") or [])]
     if direct != EXPECTED_US_DIRECT_CONSUMERS:
@@ -318,7 +319,7 @@ def main() -> int:
 
     print(
         f"US group fail-closed & single-subscription contract passed: {len(MIHOMO_CONFIGS)} Mihomo configs, "
-        f"12 direct consumers, explicit GLOBAL and {len(mutations)} negative mutations."
+        f"{len(EXPECTED_US_DIRECT_CONSUMERS)} direct consumers, explicit GLOBAL and {len(mutations)} negative mutations."
     )
     return 0
 
