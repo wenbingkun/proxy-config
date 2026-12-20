@@ -372,6 +372,7 @@ rule-providers:
   SteamDownload: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/steam_download.yaml", path: ./cache/rulesets/SteamDownloadDirect.yaml}
   SteamDirect: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/steam_direct.yaml", path: ./cache/rulesets/SteamDirect.yaml}
   IntlBrokers: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/intl_brokers.yaml", path: ./cache/rulesets/IntlBrokers.yaml}
+  HKExtra: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/hk_extra.yaml", path: ./cache/rulesets/HKExtra.yaml}
   HkBanks: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/hk_banks.yaml", path: ./cache/rulesets/HkBanks.yaml}
   AIExtra: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/ai_extra.yaml", path: ./cache/rulesets/AIExtra.yaml}
   CryptoExtra: {type: http, behavior: classical, format: yaml, interval: 86400, url: "https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/crypto_extra.yaml", path: ./cache/rulesets/CryptoExtra.yaml}
@@ -392,6 +393,7 @@ rules:
   - RULE-SET,DownloadExtra,DIRECT,no-resolve
   - RULE-SET,DirectExtra,DIRECT,no-resolve
   - RULE-SET,IntlBrokers,🇭🇰 香港节点,no-resolve
+  - RULE-SET,HKExtra,🇭🇰 香港节点,no-resolve
   - RULE-SET,HkBanks,DIRECT,no-resolve
   # Keep the known DeFi domain ahead of the upstream advertising keyword.
   - DOMAIN-SUFFIX,pancakeswap.finance,💰 加密货币

@@ -1,0 +1,7 @@
+domain_suffix:
+  # T3 Code remote relay and Cloudflare Tunnel (cloudflared) endpoints: prefer HK egress
+  # for both local tunnel and remote/mobile clients to reduce round-trip latency (actual
+  # Cloudflare PoP selection remains up to Anycast routing).
+  - t3.codes
+  - t3coderelay.com
+  - argotunnel.com
