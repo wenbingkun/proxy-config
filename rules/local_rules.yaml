@@ -29,11 +29,6 @@ rule_sets:
     source: intl_brokers.yaml
     clash_policy: 🇭🇰 香港节点
     qx_policy: 🇭🇰 香港节点
-  - id: hk_extra
-    title: 香港节点补充规则
-    source: hk_extra.yaml
-    clash_policy: 🇭🇰 香港节点
-    qx_policy: 🇭🇰 香港节点
   - id: hk_banks
     title: 香港银行券商直连规则
     source: hk_banks.yaml

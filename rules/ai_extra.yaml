@@ -201,10 +201,10 @@ domain:
   - notebooklm-pa.googleapis.com
   - robinfrontend-pa.googleapis.com
   - geller-pa.googleapis.com
-  # Shared Google OAuth 2.0 token refresh endpoint (small JSON only); routing it with AI
-  # also applies to other Google OAuth clients, keeps Antigravity/Gemini CLI auth aligned
-  # with the AI egress, and avoids failure from an unrelated broken US node (still subject
-  # to the AI group's own selected node).
+  # Shared Google OAuth 2.0 token endpoint (token refresh, code exchange and revocation);
+  # routing it with AI also applies to other Google OAuth clients, keeps Antigravity/Gemini
+  # CLI auth aligned with the AI egress, and avoids failure from an unrelated broken US node
+  # (still subject to the AI group's own selected node).
   - oauth2.googleapis.com
   - copilot-proxy.githubusercontent.com
   - copilot-workspace.githubnext.com

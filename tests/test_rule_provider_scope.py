@@ -77,6 +77,8 @@ REQUIRED_LOCAL_DOMAINS = {
         "supabase.com",
         "render.com",
         "railway.app",
+        "t3.codes",
+        "t3coderelay.com",
     },
     ROOT / "rules" / "collaboration_extra.yaml": {
         "miro.com",
@@ -145,11 +147,6 @@ REQUIRED_LOCAL_DOMAINS = {
     },
     ROOT / "rules" / "intl_brokers.yaml": {
         "redhotoffers.hsbc.com.hk",
-    },
-    ROOT / "rules" / "hk_extra.yaml": {
-        "t3.codes",
-        "t3coderelay.com",
-        "argotunnel.com",
     },
     ROOT / "rules" / "crypto_extra.yaml": {
         "safepal.com",
@@ -263,16 +260,6 @@ def assert_domain_only_providers(path: Path) -> None:
     assert rule_sets.index("IntlBrokers") < rule_sets.index("HkBanks"), (
         f"{path.relative_to(ROOT)}: IntlBrokers must precede HkBanks so subdomain overrides work"
     )
-    assert "HKExtra" in providers, (
-        f"{path.relative_to(ROOT)} is missing HKExtra"
-    )
-    assert "RULE-SET,HKExtra,🇭🇰 香港节点" in rules, (
-        f"{path.relative_to(ROOT)} is missing HKExtra routing"
-    )
-    for later in ("AdGuard", "Cloudflare", "DevExtra", "ProxyLite"):
-        assert rule_sets.index("HKExtra") < rule_sets.index(later), (
-            f"{path.relative_to(ROOT)}: HKExtra must precede {later}"
-        )
     assert "DirectExtra" in providers, (
         f"{path.relative_to(ROOT)} is missing DirectExtra"
     )
@@ -319,12 +306,6 @@ def assert_local_domain_coverage() -> None:
     assert "bandwagonhost.com" not in direct_all, (
         "bandwagonhost.com is blocked/DNS-poisoned on mainland ISP and must stay proxied"
     )
-    dev_extra = load_yaml(ROOT / "rules" / "dev_extra.yaml")
-    dev_all = set(dev_extra.get("domain_suffix", [])) | set(dev_extra.get("domain", []))
-    for moved in ("t3.codes", "t3coderelay.com"):
-        assert moved not in dev_all, (
-            f"{moved} moved to rules/hk_extra.yaml and must not remain duplicated in rules/dev_extra.yaml"
-        )
 
 
 def load_qx_remote_filters() -> list[tuple[str, str]]:
