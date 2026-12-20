@@ -190,12 +190,14 @@ DOMAIN,appsgenaiserver-pa.clients.google.com
 DOMAIN,appsgenaiserver-pa.clients6.google.com
 DOMAIN,appsgenaiserver-pa.googleapis.com
 DOMAIN,aicode.googleapis.com
+DOMAIN,aicode-webchannel.googleapis.com
 DOMAIN,cloudaicompanion.googleapis.com
 DOMAIN,jetski-webchannel.googleapis.com
 DOMAIN,notebooklm.googleapis.com
 DOMAIN,notebooklm-pa.googleapis.com
 DOMAIN,robinfrontend-pa.googleapis.com
 DOMAIN,geller-pa.googleapis.com
+DOMAIN,oauth2.googleapis.com
 DOMAIN,copilot-proxy.githubusercontent.com
 DOMAIN,copilot-workspace.githubnext.com
 DOMAIN,copilot-telemetry.githubusercontent.com
