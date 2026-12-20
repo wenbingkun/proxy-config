@@ -16,8 +16,8 @@ AI = "🤖 人工智能"
 MOBILE_AI = AI + " · 自动"
 SOCIAL = "🌐 社交平台"
 MOBILE_SOCIAL = SOCIAL + " · 自动"
-HK = "🇭🇰 香港节点"
-MOBILE_HK = HK + " · 自动"
+GOOGLE = "🌌 谷歌服务"
+MOBILE_GOOGLE = GOOGLE + " · 自动"
 
 # Core, authentication and content examples are independent of the rule-source list.
 AI_CASES = (
@@ -121,22 +121,13 @@ META_SOCIAL_CASES = (
     "cf.ecto1usercontent.com",
     "app.meta-agents-apps.workers.dev",
 )
-# T3 Code remote relay and Cloudflare Tunnel endpoints route via HK ahead of Cloudflare/DevExtra.
-HK_EXTRA_CASES = (
-    "t3.codes",
-    "relay.t3.codes",
-    "t3coderelay.com",
-    "prod-demo.t3coderelay.com",
-    "argotunnel.com",
-    "region1.v2.argotunnel.com",
-    "tcp.argotunnel.com",
-    "cfd-features.argotunnel.com",
-)
-SHARED_CONTROLS = (
+GOOGLE_SHARED_CONTROLS = (
     "storage.googleapis.com",
     "accounts.google.com",
     "www.googleapis.com",
     "play.googleapis.com",
+)
+SHARED_CONTROLS = GOOGLE_SHARED_CONTROLS + (
     "login.live.com",
     "api.github.com",
     "graph.facebook.com",
@@ -187,7 +178,7 @@ OVERLAPS = {
                   "DOMAIN-SUFFIX,blob.core.windows.net", "DOMAIN-SUFFIX,webpubsub.azure.com"],
     "GitHub": ["DOMAIN-SUFFIX,githubusercontent.com", "DOMAIN-SUFFIX,github.com"],
     "WhatsApp": ["DOMAIN,graph.facebook.com"],
-    "Cloudflare": ["DOMAIN-SUFFIX,workers.dev", "DOMAIN-SUFFIX,argotunnel.com"],
+    "Cloudflare": ["DOMAIN-SUFFIX,workers.dev"],
     "Amazon": ["DOMAIN-SUFFIX,amazonaws.com"],
     "ProxyLite": ["DOMAIN-SUFFIX,claude.app", "DOMAIN-SUFFIX,poecdn.net",
                   "DOMAIN-SUFFIX,cursorapi.com", "DOMAIN-SUFFIX,codeiumdata.com",
@@ -302,25 +293,21 @@ def main() -> None:
         records = mihomo_records(ROOT / name) if name in configs else mobile_records(name)
         expected = MOBILE_AI if name in {"qx", "loon"} else AI
         expected_social = MOBILE_SOCIAL if name in {"qx", "loon"} else SOCIAL
-        expected_hk = MOBILE_HK if name in {"qx", "loon"} else HK
+        expected_google = MOBILE_GOOGLE if name in {"qx", "loon"} else GOOGLE
         for host in AI_CASES:
             assert first_policy(records, host) == expected, (name, host, first_policy(records, host))
         for host in META_SOCIAL_CASES:
             assert first_policy(records, host) == expected_social, (name, host, first_policy(records, host))
-        for host in HK_EXTRA_CASES:
-            assert first_policy(records, host) == expected_hk, (name, host, first_policy(records, host))
+        for host in GOOGLE_SHARED_CONTROLS:
+            assert first_policy(records, host) == expected_google, (name, host, first_policy(records, host))
         for host in SHARED_CONTROLS:
             assert first_policy(records, host) not in {AI, MOBILE_AI}, (name, host)
         for host in ("evil-metaaiusercontent.com", "evil-ecto1usercontent.com"):
             assert first_policy(records, host) not in {SOCIAL, MOBILE_SOCIAL}, (name, host)
-        for host in ("evil-t3coderelay.com", "evil-argotunnel.com", "t3.codes.example.net"):
-            assert first_policy(records, host) not in {HK, MOBILE_HK}, (name, host)
         # A broad Google rule moved ahead of the real records must expose the original misroute.
         moved = [(entry, "wrong-google") for entry in OVERLAPS["Google"]] + records
         assert first_policy(moved, "appsgenaiserver-pa.googleapis.com") != expected
         assert first_policy(moved, "oauth2.googleapis.com") != expected
-        moved_cf = [(entry, "wrong-cloudflare") for entry in OVERLAPS["Cloudflare"]] + records
-        assert first_policy(moved_cf, "region1.v2.argotunnel.com") != expected_hk
     # Existing upstream keyword rules may be broader; exact-host scope is a contract
     # of the shared supplement, not a promise to override those upstream lists.
     for path in ("mihomo/rules/ai_extra.yaml", "loon/rules/ai_extra.list",
@@ -333,8 +320,7 @@ def main() -> None:
         copilot = [s for s in lines if "/Copilot/Copilot.list," in s]
         assert len(copilot) == 1 and "tag=Microsoft Copilot," in copilot[0], name
     print(f"AI routing contracts passed: {len(AI_CASES)} AI positives, {len(META_SOCIAL_CASES)} "
-          f"Meta-social positives, {len(HK_EXTRA_CASES)} HK-extra positives, "
-          f"{len(SHARED_CONTROLS)} shared/spoof and "
+          f"Meta-social positives, {len(SHARED_CONTROLS)} shared/spoof and "
           f"{len(EXACT_CONTROLS)} exact-host controls, {len(configs) + 3} production configs "
           f"and priority mutations.")
 

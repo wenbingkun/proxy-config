@@ -866,13 +866,6 @@ rule-providers:
     interval: 86400
     url: https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/intl_brokers.yaml
     path: ./cache/rulesets/IntlBrokers.yaml
-  HKExtra:
-    type: http
-    behavior: classical
-    format: yaml
-    interval: 86400
-    url: https://cdn.jsdelivr.net/gh/wenbingkun/proxy-config@main/mihomo/rules/hk_extra.yaml
-    path: ./cache/rulesets/HKExtra.yaml
   HkBanks:
     type: http
     behavior: classical
@@ -940,7 +933,6 @@ rules:
 - RULE-SET,DownloadExtra,DIRECT,no-resolve
 - RULE-SET,DirectExtra,DIRECT,no-resolve
 - RULE-SET,IntlBrokers,🇭🇰 香港节点,no-resolve
-- RULE-SET,HKExtra,🇭🇰 香港节点,no-resolve
 - RULE-SET,HkBanks,DIRECT,no-resolve
 - DOMAIN-SUFFIX,pancakeswap.finance,💰 加密货币
 - RULE-SET,AdGuard,🛡️ 安全防护,no-resolve
