@@ -1,8 +1,11 @@
-# Quantumult X（iPhone / iPad）
+# Quantumult X（iPhone / iPad，已冻结）
 
 > 返回 [总览](../README.md)。下文仓库命令均在仓库根目录执行。
 
-Quantumult X 是 iPhone、iPad 的备用客户端（主力是 Loon，2026-10-24 起），覆盖仍与 Loon 同步。它采用 **本地 bootstrap + 远程 snippet** 架构，保证 MitM 证书等本地私密信息永远不会被远程配置覆盖。
+> **2026-12-24 起冻结**：仓库今后仅积极维护 Loon 与 ShellCrash 两条主力线。Quantumult X 停止新增或更新专用重写/去广告适配、模板演进、设备同步与真机验收；规则层 `quantumultx/filter/repo.snippet` 与现有校验测试仍随共享规则源由 `scripts/build_rules.py` 自动维持。
+> 注意冻结的是 QX 专用适配，不是整个目录闭包：`quantumultx/scripts/` 下被 Loon 插件共用的托管脚本（如 `xiaohongshu-channels-v2.js`、`amdc.js`、`umetrip-safe.js`、`wechat-mp.js` 等）仍随 Loon 正常维护。日后恢复使用时，请按现行配置重做真机验收，不要沿用冻结前的结论。详见 [AGENTS.md](../AGENTS.md)。
+
+Quantumult X 曾是 iPhone、iPad 的备用客户端（主力为 Loon，2026-10-24 起；QX 已于 2026-12-24 冻结）。它采用 **本地 bootstrap + 远程 snippet** 架构，保证 MitM 证书等本地私密信息永远不会被远程配置覆盖。
 
 ## 第一次配置（仅需一次）
 

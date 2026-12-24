@@ -1,29 +1,31 @@
 # Proxy Config
 
-这是一个自用的公开代理配置仓库：维护一份共享规则源，生成 **Quantumult X**、**Loon**、**Surge**、**Mihomo**（Clash Verge Rev / ShellCrash）四条客户端线的配置文件。仓库里只放可公开的配置逻辑，订阅链接、MitM 证书等私密信息一律留在设备本地。
+这是一个自用的公开代理配置仓库：维护一份共享规则源，生成 **Loon**、**Mihomo**（ShellCrash / Clash Verge Rev）、**Quantumult X**、**Surge** 四条客户端线的配置文件。仓库里只放可公开的配置逻辑，订阅链接、MitM 证书等私密信息一律留在设备本地。
+
+**2026-12-24 起仅积极维护 Loon 与 ShellCrash 两条主力线**；Quantumult X、Clash Verge Rev（Windows）与 Surge 均已冻结（保留现有规则生成链与共享脚本兼容）。
 
 ## 客户端
 
-| 客户端 | 设备 | 加载方式 | 文档 |
+| 客户端 | 设备 | 状态与加载方式 | 文档 |
 |---|---|---|---|
-| Quantumult X（备用） | iPhone / iPad | 本地 bootstrap + 远程 snippet | [quantumultx/](quantumultx/README.md) |
-| Loon（主力） | iPhone / iPad | 本地 bootstrap + 远程规则 / 插件 | [loon/](loon/README.md) |
-| Surge（试用结束，已冻结） | iPhone | 托管配置 + 本地分离配置 + 模块 | [surge/](surge/README.md) |
-| Clash Verge Rev | Windows | 本地主配置 + rule-providers | [mihomo/verge/](mihomo/verge/README.md) |
-| ShellCrash | 路由器 | 公开策略模板 + 路由器本地注入订阅 | [mihomo/shellcrash/](mihomo/shellcrash/README.md) |
+| Loon（主力） | iPhone / iPad | 积极维护；本地 bootstrap + 远程规则 / 插件 | [loon/](loon/README.md) |
+| ShellCrash（主力） | 路由器 | 积极维护；公开策略模板 + 路由器本地注入订阅 | [mihomo/shellcrash/](mihomo/shellcrash/README.md) |
+| Quantumult X（已冻结） | iPhone / iPad | 2026-12-24 起冻结；本地 bootstrap + 远程 snippet | [quantumultx/](quantumultx/README.md) |
+| Clash Verge Rev（已冻结） | Windows | 2026-12-24 起冻结；配置文件保留作路由器模板生成源 | [mihomo/verge/](mihomo/verge/README.md) |
+| Surge（已冻结） | iPhone | 2026-10-24 起冻结；托管配置 + 本地分离配置 + 模块 | [surge/](surge/README.md) |
 
 ## 目录
 
 ```
 proxy-config/
 ├── rules/            共享规则源（唯一编辑入口）→ rules/README.md
-├── quantumultx/      bootstrap 模板、filter / rewrite snippet、托管脚本
-├── loon/             bootstrap 模板、规则列表、冻结托管插件
-├── surge/            托管配置、bootstrap 模板、家庭模块、规则列表
+├── loon/             主力：bootstrap 模板、规则列表、冻结托管插件
 ├── mihomo/
-│   ├── rules/        生成的 rule-provider 规则集（Verge 与路由器共用）
-│   ├── verge/        Windows 主配置（也是路由器模板的生成源）
-│   └── shellcrash/   路由器模板、部署脚本、私密参数示例
+│   ├── rules/        生成的 rule-provider 规则集（ShellCrash 主用，Verge 已冻结）
+│   ├── verge/        Clash Verge 主配置（客户端已冻结，保留作路由器模板的生成源）
+│   └── shellcrash/   主力：路由器模板、部署脚本、私密参数示例
+├── quantumultx/      已冻结：bootstrap 模板、snippet（scripts/ 共用脚本仍随 Loon 维护）
+├── surge/            模块已冻结：托管配置、bootstrap 模板、家庭模块、规则列表
 ├── scripts/          生成与巡检工具
 ├── tests/            回归测试
 └── docs/design.md    设计思路与跨端策略约定

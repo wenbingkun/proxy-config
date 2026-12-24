@@ -1,6 +1,9 @@
-# Clash Verge Rev / Mihomo（Windows）
+# Clash Verge Rev / Mihomo（Windows，已冻结）
 
 > 返回 [总览](../../README.md)。下文仓库命令均在仓库根目录执行。
+
+> **2026-12-24 起冻结**：Windows 桌面代理现已完全由路由器 ShellCrash 接管，本机 Clash Verge Rev 客户端已停用并冻结。仓库不再进行 Windows Verge 设备同步、客户端开关调优、Windows 进程规则演进或真机验收。
+> **注意**：`mihomo/verge/config.yaml` 目前仍作为 ShellCrash 路由器模板（`mihomo/shellcrash/config-router.template.yaml`）的唯一上游生成源继续维护（见 [build_router_config.py](../../scripts/build_router_config.py)），以保持路径稳定与生成链兼容；后续对该文件的调整仅面向路由器策略与规则需求。日后若在 Windows 重新启用 Verge，请重新核对客户端开关并重做真机验收，不要沿用历史结论。详见 [AGENTS.md](../../AGENTS.md)。
 
 本目录的 `config.yaml` 同时是路由器模板的唯一来源，见 [ShellCrash 接入](../shellcrash/README.md)；规则集在 [`mihomo/rules/`](../rules/)，由共享规则源生成。
 

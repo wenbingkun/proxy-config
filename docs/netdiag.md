@@ -10,7 +10,7 @@
 | 路由器 `/connections` | 采集时仍打开的连接：远端 IP、DNS 模式、流量 | 同上 |
 | Surge HTTP API（**当前未使用**：Surge 2026-10-24 起冻结） | 每个请求的规则、策略、notes（DNS、规则评估、错误）、耗时，以及 DNS 缓存、事件、模块；`/v1/requests/recent` 只保留最近 50 条，记录器每 2 秒轮询 | Surge 是当前 VPN，启用本地模块 `netdiag-api.sgmodule`；iPhone 在家庭局域网，或用数据线连电脑（蜂窝网络也可） |
 
-QX 和 Loon 没有可供外部读取请求记录的接口：QX 的 `$configuration` 和 Loon 的 `$config` 只提供策略选择、运行模式、流量统计和 DNS 缓存操作，请求列表和日志只在 App 内查看。因此 QX / Loon 的诊断依靠路由器视角，而且只覆盖进入内核的境外流量：在家时，被 App 拒绝的请求不会出现在路由器上，出现的请求由路由器规则决定出口；国内流量在 QX / Loon 上没有可自动获取的数据。蜂窝网络和外部 Wi-Fi 下，QX / Loon 没有可自动获取的数据，需要回家复现，或在 Surge 中复现。
+QX（2026-12-24 起冻结）和 Loon（当前主力）没有可供外部读取请求记录的接口：QX 的 `$configuration` 和 Loon 的 `$config` 只提供策略选择、运行模式、流量统计和 DNS 缓存操作，请求列表和日志只在 App 内查看。因此日常 Loon 诊断主要依靠路由器视角，而且只覆盖进入内核的境外流量：在家时，被 App 拒绝的请求不会出现在路由器上，出现的请求由路由器规则决定出口；国内流量在 Loon / QX 上没有可自动获取的数据。蜂窝网络和外部 Wi-Fi 下，Loon / QX 没有可自动获取的数据，需要回家复现。
 
 Surge 冻结后，Loon 内部的规则、改写和脚本执行可以用**临时局域网诊断插件**查看（2026-10-24 用过）：插件里的脚本用 `$httpClient.post` 把指定接口的请求或响应摘要发回 WSL 上的接收端，接收端路径带随机 token。它不能替代 Surge 的逐请求 API：
 
@@ -75,7 +75,7 @@ IPv6 归属的工作方式和边界：
 - 不暂存内容：地址第一次出现、到下一次读取之前的连接不会被记录。`missed_before_attribution`、`unknown_dropped`、`overflow` 是这类丢弃的计数，只是下限；为 0 也不能证明没有漏记。
 - 未配置时，Sources 写 `IPv6: not attributed (IPv4/explicit DEVICE_IPS only)`。
 
-用户说“分析刚才的网络行为”时：先 `status`，再按用户描述的时间 `collect --since <窗口>`，读报告和会话目录里的原始 JSON 定位问题，必要时用 `get` 查询当前策略选择或 DNS。要对比各端时，请用户依次在 QX、Loon、Surge 中复现，每次复现后分别采集。报告和原始数据含浏览记录，只在回复中引用必要部分，不提交、不上传。报告只自动隐去家庭 SSID：Surge notes 的原始 JSON 里还有代理节点的域名和 IP、机场相关域名（订阅、面板、DoH），回复、`.local` 以外的文件、提交说明和 PR 中都不能出现这些内容。
+用户说“分析刚才的网络行为”时：先 `status`，再按用户描述的时间 `collect --since <窗口>`，读报告和会话目录里的原始 JSON 定位问题，必要时用 `get` 查询当前策略选择或 DNS。日常只需围绕主力 Loon + 路由器采集（QX 与 Surge 已冻结）。报告和原始数据含浏览记录，只在回复中引用必要部分，不提交、不上传。报告只自动隐去家庭 SSID：Surge notes 的原始 JSON 里还有代理节点的域名和 IP、机场相关域名（订阅、面板、DoH），回复、`.local` 以外的文件、提交说明和 PR 中都不能出现这些内容。
 
 
 诊断 API 请求直接连接 LAN/USB 地址，不使用环境 HTTP 代理。Surge 的 `SURGE_KEY` 和配置了鉴权的路由器 `ROUTER_SECRET` 必须是至少 24 字符的随机 key，拒绝占位值及明显弱值；可用 `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` 在本机生成，然后在设备和本机配置中同步，勿提交或粘贴到公开报告。
