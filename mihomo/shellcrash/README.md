@@ -1,4 +1,4 @@
-# ShellCrash 路由器接入
+# ShellCrash 路由器接入（主力）
 
 > 返回 [总览](../../README.md)。下文仓库命令均在仓库根目录执行。
 
@@ -43,7 +43,7 @@ python3 scripts/build_router_config.py --check
 
 生成公开模板 `mihomo/shellcrash/config-router.template.yaml`（单订阅 `Sub`），该模板：
 
-- 来自现有 `mihomo/verge/config.yaml`，不是第二份手工维护的配置；
+- 来自 `mihomo/verge/config.yaml`（Windows Clash Verge Rev 客户端已于 2026-12-24 冻结，该文件保留作为路由器模板的上游生成源），不是第二份手工维护的配置；
 - 展开了 YAML 锚点和合并键，避免 ShellCrash 拆分区块后引用失效；
 - 只包含 ShellCrash 默认覆写流程会保留的策略区块；
 - 只使用公开占位 URL，通过 Mihomo 校验后才允许提交。
@@ -184,7 +184,7 @@ python3 tests/test_deploy_shellcrash.py
 - 连续执行部署两次结果一致；
 - 无效模板和无效订阅不会覆盖现有配置；
 - 重启路由器后 ShellCrash 能使用最后一次成功配置启动；
-- Windows、Quantumult X 和路由器仍从相同的 `rules/` 源获得自维护规则；
+- 路由器（ShellCrash）与 Loon 等各端仍从相同的 `rules/` 源获得自维护规则；
 - 日志、Git diff 和 Git 历史中没有真实订阅 URL。
 
 

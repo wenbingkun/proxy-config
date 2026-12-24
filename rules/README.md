@@ -6,10 +6,10 @@
 
 | 产物 | 客户端 |
 |---|---|
-| `mihomo/rules/*.yaml` | Clash Verge Rev、ShellCrash（rule-provider） |
-| `quantumultx/filter/repo.snippet` | Quantumult X（`[filter_remote]`） |
-| `loon/rules/*.list` | Loon（`[Remote Rule]`，`geoip_cn.list` 为手工维护） |
-| `surge/rules/*.list` | Surge（托管配置中的 `RULE-SET`）；`reject_allow.list` 由 `hk_banks.yaml` 与 `intl_brokers.yaml` 生成，是拒绝列表的排除清单 |
+| `loon/rules/*.list` | Loon（主力，`[Remote Rule]`，`geoip_cn.list` 为手工维护） |
+| `mihomo/rules/*.yaml` | ShellCrash（主力）、Clash Verge Rev（已冻结，rule-provider） |
+| `quantumultx/filter/repo.snippet` | Quantumult X（已冻结，`[filter_remote]`，由生成链保活） |
+| `surge/rules/*.list` | Surge（模块已冻结，托管配置中的 `RULE-SET`）；`reject_allow.list` 由 `hk_banks.yaml` 与 `intl_brokers.yaml` 生成，是拒绝列表的排除清单 |
 
 ## 日常维护
 
@@ -36,24 +36,24 @@ python3 scripts/check_remote_resources.py --mode light
 
 | 客户端 | 同步方式 | 生效时间 |
 |---|---|---|
-| Quantumult X | 自动拉取 `quantumultx/filter/repo.snippet` | 按配置刷新（示例间隔 24h），成功加载后生效；也可手动触发「更新资源」 |
-| Loon | 自动拉取 `loon/rules/*.list` | 按 Loon 的资源刷新生效；也可在 App 中手动更新 |
-| Surge | 自动拉取 `surge/rules/*.list` | 按 Surge 外部资源刷新生效；也可在 App 中手动更新 |
-| Clash / Mihomo | 自动拉取 `mihomo/rules/*.yaml` | 按配置刷新（示例间隔 24h），成功加载后生效；也可手动触发 Provider 刷新 |
-| ShellCrash / Mihomo | 路由器本地部署任务拉取并注入 `config-router.template.yaml` | 按本地任务计划，或手动运行部署脚本 |
+| Loon（主力） | 自动拉取 `loon/rules/*.list` | 按 Loon 的资源刷新生效；也可在 App 中手动更新 |
+| ShellCrash / Mihomo（主力） | 自动拉取 `mihomo/rules/*.yaml`；路由器本地部署任务拉取并注入 `config-router.template.yaml` | 规则按 provider 刷新（示例间隔 24h）生效；策略模板按本地任务计划或手动运行部署脚本生效 |
+| Quantumult X（已冻结） | 生成链继续产出 `quantumultx/filter/repo.snippet` | 不再日常同步设备；恢复使用时按刷新生效 |
+| Clash Verge Rev（已冻结） | 与 ShellCrash 共用 `mihomo/rules/*.yaml` | 不再日常同步设备 |
+| Surge（模块已冻结） | 生成链继续产出 `surge/rules/*.list` | 不再日常同步设备；恢复使用时按外部资源刷新生效 |
 
 **主配置与远程资源内容的同步边界**
 
-上表说的是“已经配置好的远程资源或部署任务”如何更新，并不代表推了任意文件，设备就会自动跟上。按本地导入方式使用 QX 和 Clash Verge Rev 时，要分清下面几类改动：
+上表说的是“已经配置好的远程资源或部署任务”如何更新，并不代表推了任意文件，设备就会自动跟上。主力端（Loon 与 ShellCrash）需分清下面几类改动：
 
-| 改动类型 | Quantumult X | Clash Verge Rev（Windows） | ShellCrash（路由器） |
-|---|---|---|---|
-| 已引用的远程规则内容 | 资源成功刷新后加载；引用的策略组须已存在 | 对应 rule-provider 成功刷新后加载 | 对应 rule-provider 成功刷新后加载 |
-| 策略组名称、候选、类型和测速参数 | 更新本地配置的 `[policy]` | 编辑 Verge 中的配置副本，或重新导入对应完整配置 | 由已配置的部署任务成功应用策略模板；否则手动执行部署流程 |
-| 增删资源引用、调整主配置中的规则映射 | 更新 `[filter_remote]` 资源行及 `force-policy`，或相应 `[filter_local]` | 更新配置副本中的 `rule-providers`、`rules` 等定义 | 同上，仅限策略模板管理的部分 |
-| 其他本地主配置 | `[general]`、`[dns]`、`[rewrite_remote]`、`[task_local]` 等条目需按修改内容手动同步；已有远程内容仍按各自机制更新 | 主配置运行参数及 Verge 本地覆写分别按实际来源修改 | ShellCrash 本地 DNS、TUN、sniffer、任务及覆写设置按各自部署说明处理，不由策略模板统一覆盖 |
+| 改动类型 | Loon（iPhone / iPad，主力） | ShellCrash（路由器，主力） |
+|---|---|---|
+| 已引用的远程规则内容 | 对应 `[Remote Rule]` 成功刷新后加载；引用的策略组须已存在 | 对应 rule-provider 成功刷新后加载 |
+| 策略组名称、候选、类型和测速参数 | 更新本地 `bootstrap.conf` 的 `[Proxy Group]` | 由已配置的部署任务成功应用策略模板；否则手动执行部署流程 |
+| 增删资源引用、调整主配置中的规则映射 | 更新 `[Remote Rule]` / `[Plugin]` 资源行与策略引用 | 同上，仅限策略模板管理的部分 |
+| 其他本地主配置 | `[General]`、`[Host]`、`[MitM]` 等条目需按修改内容手动同步；已有远程内容仍按各自机制更新 | ShellCrash 本地 DNS、TUN、sniffer、任务及覆写设置按各自部署说明处理，不由策略模板统一覆盖 |
 
-手动同步时只改需要动的那几行，留好 QX 的订阅、MitM 私密材料和其他本地设置；Windows 重新导入前也要记得保留或重新填回本地订阅与必要选项。另外，设备已保存的策略组选择不保证随候选顺序变化而重置；如果原来选中的候选被删掉了，要确认一下客户端实际回退到了哪一项。
+手动同步时只改需要动的那几行，留好 Loon 的订阅、MitM 私密材料、家庭 SSID 和其他本地设置。设备已保存的策略组选择不保证随候选顺序变化而重置；如果原来选中的候选被删掉了，要确认一下客户端实际回退到了哪一项。Quantumult X、Clash Verge Rev 与 Surge 已冻结，不再要求日常同步设备本地主配置。
 
 **远程资源巡检**
 
