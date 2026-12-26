@@ -319,8 +319,23 @@ def check_runtime(loon: dict, failures: list[str]) -> None:
     )
     if general.get("ip-mode") != "dual":
         failures.append("loon: [General] ip-mode must be dual")
+    if [s.strip() for s in general.get("doh-server", "").split(",") if s.strip()] != [
+        "https://223.5.5.5/dns-query",
+        "https://1.12.12.12/dns-query",
+    ]:
+        failures.append(
+            "loon: [General] doh-server must use domestic DoH only "
+            "(https://223.5.5.5/dns-query, https://1.12.12.12/dns-query)"
+        )
+    if general.get("disconnect-on-policy-change") != "true":
+        failures.append("loon: [General] disconnect-on-policy-change must be true")
     if general.get("proxy-test-url") != "https://www.gstatic.com/generate_204":
         failures.append("loon: [General] proxy-test-url must be https://www.gstatic.com/generate_204")
+    if general.get("internet-test-url") != "http://connectivitycheck.platform.hicloud.com/generate_204":
+        failures.append(
+            "loon: [General] internet-test-url must be "
+            "http://connectivitycheck.platform.hicloud.com/generate_204"
+        )
     if general.get("test-timeout") != "3":
         failures.append("loon: [General] test-timeout must be 3")
     if "443" not in [p.strip() for p in general.get("disable-udp-ports", "").split(",")]:
