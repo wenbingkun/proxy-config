@@ -8,18 +8,12 @@
 |---|---|---|
 | 路由器 Mihomo `/logs` 流 | iPhone 进入 Mihomo 内核的每条新连接：源端口、主机、命中规则、策略链；拨号失败等告警 | iPhone 在家庭 Wi-Fi；QX / Loon / Surge 在家都把流量交给路由器。ShellCrash 让国内域名和 IP 绕过内核，**国内流量（如 B 站、微信）看不到**（2026-10-04 实测）。只按 `DEVICE_IPS` 过滤时，iPhone 经临时 IPv6 地址发出的连接看不到；配置下文的 IPv6 归属后可以看到 |
 | 路由器 `/connections` | 采集时仍打开的连接：远端 IP、DNS 模式、流量 | 同上 |
+| Loon MCP（**当前主力**，Loon 3.5.5+） | 按需只读查询（不做后台轮询）：VPN 运行态/内存/规则统计、DNS 状态与 `ssidServers`、隧道日志尾部（最新 16 KiB）内 `[Error]`/`[Warn]`、纯本地规则预匹配（`loon_rule_match`，禁 `resolve=true`）；手机侧开启「保留请求记录」时额外拉取时间窗内请求统计、Top 域名/策略、失败与 REJECT 汇总（覆盖国内流量与 App 内规则/改写命中） | iPhone 在家庭局域网，Loon 开启本地 HTTP MCP 服务；建议关闭脚本管理、抓包访问与 MitM 管理等敏感权限，仅保留只读诊断所需权限 |
 | Surge HTTP API（**当前未使用**：Surge 2026-10-24 起冻结） | 每个请求的规则、策略、notes（DNS、规则评估、错误）、耗时，以及 DNS 缓存、事件、模块；`/v1/requests/recent` 只保留最近 50 条，记录器每 2 秒轮询 | Surge 是当前 VPN，启用本地模块 `netdiag-api.sgmodule`；iPhone 在家庭局域网，或用数据线连电脑（蜂窝网络也可） |
 
-QX（2026-12-24 起冻结）和 Loon（当前主力）没有可供外部读取请求记录的接口：QX 的 `$configuration` 和 Loon 的 `$config` 只提供策略选择、运行模式、流量统计和 DNS 缓存操作，请求列表和日志只在 App 内查看。因此日常 Loon 诊断主要依靠路由器视角，而且只覆盖进入内核的境外流量：在家时，被 App 拒绝的请求不会出现在路由器上，出现的请求由路由器规则决定出口；国内流量在 Loon / QX 上没有可自动获取的数据。蜂窝网络和外部 Wi-Fi 下，Loon / QX 没有可自动获取的数据，需要回家复现。
+Loon 3.5.5 起提供本地 HTTP MCP 服务，已纳入 `scripts/netdiag.py` 与路由器视角互补：在家时，手机侧的国内流量、规则层 REJECT、改写/脚本命中与隧道报错由 Loon MCP 读取，进入路由器内核的境外分流、节点拨号与 IPv6 链路继续由路由器 Mihomo 侧记录。`scripts/netdiag.py` 对 Loon MCP 采用**按需实时查询（不常驻轮询）+ 硬编码只读工具白名单 + 拒绝 HTTP 重定向**，明确拒绝任何写操作、主动测速/发网探测（含 `loon_benchmark_*`、`loon_dns_query`、`loon_script_run` 及 `resolve=true`）以及敏感明文读取（如 `loon_profile_get`、`loon_policy_get`、抓包 Body、`loon_request_get`）。蜂窝网络和外部 Wi-Fi 下 Loon MCP 不可直连，需要回到家庭局域网读取历史日志或留存请求记录。QX（2026-12-24 起冻结）无外部诊断接口。
 
-Surge 冻结后，Loon 内部的规则、改写和脚本执行可以用**临时局域网诊断插件**查看（2026-10-24 用过）：插件里的脚本用 `$httpClient.post` 把指定接口的请求或响应摘要发回 WSL 上的接收端，接收端路径带随机 token。它不能替代 Surge 的逐请求 API：
-
-- 只覆盖事先写进插件的接口，不是通用请求记录；
-- 每次都要用户同意在局域网开放端口，用完删除插件、停止接收端；
-- Loon 把新插件放在列表最前，诊断规则如果匹配正式插件的同一地址，会挡住正式插件，所以只选正式插件不碰的接口，或只在请求阶段匹配；
-- Loon 的 `bypass-tun` 包含局域网网段，探测请求要用公网域名（如 example.com，加入插件 MitM），不能直接访问局域网 IP。
-
-本机材料在 `.local/loon/2026-10-24-xhs-weixin-splash/diag/`，不进仓库。
+历史备选方案（Loon 3.5.5 之前用过的**临时局域网诊断插件**，2026-10-24 材料在 `.local/loon/2026-10-24-xhs-weixin-splash/diag/`，不进仓库）仅在需无 MCP 时捕获特定接口请求/响应摘要时参考，日常排查已由 Loon MCP 替代。
 
 本次采集未获得可用于逐请求网络诊断的 iOS 系统日志（2026-10-04，iOS 27.2，`pymobiledevice3 syslog live`，默认日志级别）：Surge、Loon、QX 三个隧道进程（Surge-iOS-NE、LoonTunnelProvider、Quantumult X Tunnel）的采集结果中只见系统框架日志，域名显示为 `<private>`，没有 App 自己的逐请求记录；Loon 主 App 自己的日志同样被隐去。这一结论只针对这条采集路线，不推广到其他版本、日志级别或采集方法。
 
@@ -33,7 +27,10 @@ iOS 同一时间只能运行一个 VPN，对比三端行为时需要依次切换
    ROUTER_API=http://<路由器 IP>:9999
    ROUTER_SECRET=<路由器控制器密钥>
    DEVICE_IPS=<iPhone 局域网 IP>
-   # 以下两行在启用 Surge 模块后再加；值后面不能写注释
+   # Loon MCP 只读诊断（主力，Loon 3.5.5+）
+   LOON_MCP_URL=http://<iPhone 局域网 IP>:9270/mcp
+   LOON_MCP_TOKEN=<Loon-MCP-令牌>
+   # 以下两行在启用 Surge 模块后再加（Surge 已冻结）；值后面不能写注释
    SURGE_API=http://<iPhone 局域网 IP>:6171
    SURGE_KEY=<模块里的密钥>
    ```
@@ -54,13 +51,15 @@ iOS 同一时间只能运行一个 VPN，对比三端行为时需要依次切换
 ## 使用
 
 ```sh
-python3 scripts/netdiag.py status              # 服务、路由器、Surge、iPhone 是否可达
+python3 scripts/netdiag.py status              # 服务、路由器、Loon MCP、Surge、iPhone 是否可达
 python3 scripts/netdiag.py collect --since 15m # 生成会话目录并打印 Markdown 报告
-python3 scripts/netdiag.py get surge /v1/dns   # 只读查询，路径见 Surge HTTP API 手册
+python3 scripts/netdiag.py get loon loon_dns_status
+python3 scripts/netdiag.py get loon loon_rule_match --tool-args '{"host":"openai.com"}'
 python3 scripts/netdiag.py get router /proxies
+python3 scripts/netdiag.py get surge /v1/dns   # 仅 Surge 启用时使用（已冻结）
 ```
 
-报告包含：数据来源状态、问题列表（Surge 失败 / 拒绝 / 错误 notes / 慢阶段，路由器告警和 REJECT）、Surge 请求按主机汇总、路由器连接按主机汇总、两边都出现的主机。原始数据在会话目录的 JSON 文件中。
+报告包含：数据来源状态、问题列表（Loon 窗口内日志尾部 `[Error]`/`[Warn]` 与失败请求、路由器告警和 REJECT、Surge 问题）、Loon 运行态/DNS/窗口域名与拦截汇总、路由器连接按主机汇总、两边共同观测到的域名。原始数据在会话目录的 JSON 文件中（Loon 采集载荷与错误文本在落盘前会做 SSID/密钥脱敏）。当 Loon 手机侧未开启「保留请求记录」时，`collect` 仍会输出运行态、DNS、规则数与日志尾部告警，并在 `Sources` 中标明 `retention=off`；日志仅读最新 16 KiB，日志较大时 `Sources` 会显式提示可能未覆盖整个窗口。
 
 ## 给代理的约定
 
@@ -75,9 +74,9 @@ IPv6 归属的工作方式和边界：
 - 不暂存内容：地址第一次出现、到下一次读取之前的连接不会被记录。`missed_before_attribution`、`unknown_dropped`、`overflow` 是这类丢弃的计数，只是下限；为 0 也不能证明没有漏记。
 - 未配置时，Sources 写 `IPv6: not attributed (IPv4/explicit DEVICE_IPS only)`。
 
-用户说“分析刚才的网络行为”时：先 `status`，再按用户描述的时间 `collect --since <窗口>`，读报告和会话目录里的原始 JSON 定位问题，必要时用 `get` 查询当前策略选择或 DNS。日常只需围绕主力 Loon + 路由器采集（QX 与 Surge 已冻结）。报告和原始数据含浏览记录，只在回复中引用必要部分，不提交、不上传。报告只自动隐去家庭 SSID：Surge notes 的原始 JSON 里还有代理节点的域名和 IP、机场相关域名（订阅、面板、DoH），回复、`.local` 以外的文件、提交说明和 PR 中都不能出现这些内容。
+用户说“分析刚才的网络行为”时：先 `status`，再按用户描述的时间 `collect --since <窗口>`，读报告和会话目录里的原始 JSON 定位问题，必要时用 `get router ...` 或 `get loon <只读工具>` 查询当前策略选择、DNS 或零发网规则预匹配。日常只需围绕主力 Loon（MCP）+ 路由器采集（QX 与 Surge 已冻结）；如需在 Loon 侧看到逐请求统计，先请用户在手机上临时开启「保留请求记录」，排查完再关闭。报告和原始数据含浏览记录，只在回复中引用必要部分，不提交、不上传。报告只自动隐去家庭 SSID（含 Surge `SSID:` 与 Loon 日志 `Net Environment:`）：原始 JSON 里仍可能有代理节点域名/IP、机场相关域名，回复、`.local` 以外的文件、提交说明和 PR 中都不能出现这些内容。
 
 
-诊断 API 请求直接连接 LAN/USB 地址，不使用环境 HTTP 代理。Surge 的 `SURGE_KEY` 和配置了鉴权的路由器 `ROUTER_SECRET` 必须是至少 24 字符的随机 key，拒绝占位值及明显弱值；可用 `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` 在本机生成，然后在设备和本机配置中同步，勿提交或粘贴到公开报告。
+诊断 API 请求直接连接 LAN/USB 地址，不使用环境 HTTP 代理。Loon 的 `LOON_MCP_TOKEN`、Surge 的 `SURGE_KEY` 和配置了鉴权的路由器 `ROUTER_SECRET` 必须是至少 24 字符的随机 key，拒绝占位值及明显弱值；可用 `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` 在本机生成，然后在设备和本机配置中同步，勿提交或粘贴到公开报告。
 
-`get` 会递归遮蔽 JSON 字符串中的 SSID 和本机配置的 API key；这不是通用隐私清洗。请求记录、节点名、IP、浏览域名及采集报告仍属于私密材料，只放本机，不上传。采集线程退出会使服务失败，由 systemd 重启；普通网络断连仍由采集线程重试。
+`get` 与 Loon 采集路径会自动遮蔽 JSON 字符串中的 Surge `SSID:`、Loon 日志 `Net Environment:` 以及本机配置的 API key / token（不覆盖自由格式策略定义或其他任意字段，故白名单已排除 `loon_policy_get` / `loon_profile_get`）；这不是通用隐私清洗。请求记录、节点名、IP、浏览域名及采集报告仍属于私密材料，只放本机，不上传。采集线程退出会使服务失败，由 systemd 重启；普通网络断连仍由采集线程重试。
