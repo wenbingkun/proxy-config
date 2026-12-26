@@ -47,7 +47,7 @@ BEARER_TOKEN_RE = re.compile(
     re.IGNORECASE,
 )
 LOCAL_SECRET_ASSIGN_RE = re.compile(
-    r"(?m)^[ \t]*(?:export[ \t]+)?(ROUTER_SECRET|SURGE_KEY)[ \t]*=(?:"
+    r"(?m)^[ \t]*(?:export[ \t]+)?(ROUTER_SECRET|SURGE_KEY|LOON_MCP_TOKEN)[ \t]*=(?:"
     r"[ \t]*\"([^\"\r\n]+)\""
     r"|[ \t]*'([^'\r\n]+)'"
     r"|([^\s'\"][^\s'\"]*)"

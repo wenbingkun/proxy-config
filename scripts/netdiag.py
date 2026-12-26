@@ -6,23 +6,28 @@ Sources (all optional; whatever is reachable is used):
           policy chain) and a /connections snapshot. Sees the iPhone's traffic at home, where
           QX, Loon and Surge all hand most traffic to the router, but only what enters the
           core: ShellCrash lets Chinese domains and IPs bypass it.
-  surge   Surge's HTTP API (surge/netdiag-api.example.sgmodule): per-request rule, policy,
+  loon    Loon's local HTTP MCP server (Loon 3.5.5+): on-demand read-only status, memory, DNS,
+          rule stats/simulation, tunnel logs and (when Retain Request Records is enabled)
+          time-windowed request stats, routing, failures and rejects. Reached over the LAN;
+          no background polling is used.
+  surge   Surge's HTTP API (surge/netdiag-api.example.sgmodule, frozen): per-request rule, policy,
           notes (DNS, rule evaluation, errors) and timing, plus DNS cache and events. Reached
           over the LAN, or over the USB cable (SURGE_API_USB, a usbmux port forward) on cellular.
 
 Usage:
-  netdiag.py record                 run the recorder in the foreground (systemd runs this)
-  netdiag.py install-service        install and start the systemd user service
-  netdiag.py status                 recorder, source and device reachability
-  netdiag.py collect [--since 15m]  write a session directory and print a Markdown report
-  netdiag.py get surge|router PATH  GET against an API (SSID/key redacted, read-only)
+  netdiag.py record                             run the recorder in the foreground (systemd runs this)
+  netdiag.py install-service                    install and start the systemd user service
+  netdiag.py status                             recorder, source and device reachability
+  netdiag.py collect [--since 15m]              write a session directory and print a Markdown report
+  netdiag.py get surge|router|loon TARGET       read-only API GET or allowlisted Loon MCP tool call
 
 Config: ~/.config/ios-netdiag/env (KEY=VALUE, mode 600): ROUTER_API, ROUTER_SECRET,
-SURGE_API, SURGE_KEY, DEVICE_IPS (comma separated); optional PYMOBILEDEVICE3 (path to the
-binary) and SURGE_API_USB (e.g. http://127.0.0.1:16171) for the USB forward service; optional
-ROUTER_SSH (ssh host alias), DEVICE_MACS (fixed MACs, same order as DEVICE_IPS) and
-ROUTER_LAN_IF (default br-lan) to attribute the devices' IPv6 sources. Records: ~/.local/state/ios-netdiag.
-Records hold browsing history; they stay on this machine and never go into the repo.
+LOON_MCP_URL, LOON_MCP_TOKEN, SURGE_API, SURGE_KEY, DEVICE_IPS (comma separated); optional
+PYMOBILEDEVICE3 (path to the binary) and SURGE_API_USB (e.g. http://127.0.0.1:16171) for the
+USB forward service; optional ROUTER_SSH (ssh host alias), DEVICE_MACS (fixed MACs, same order
+as DEVICE_IPS) and ROUTER_LAN_IF (default br-lan) to attribute the devices' IPv6 sources.
+Records: ~/.local/state/ios-netdiag. Records hold browsing history; they stay on this machine
+and never go into the repo.
 """
 from __future__ import annotations
 
@@ -62,15 +67,74 @@ ROUTER_LINE = re.compile(
 )
 # Surge writes the SSID into SUBNET rule text and notes ("SUBNET SSID:Home Wi-Fi (module name)").
 # The name may contain spaces, so it runs to a comma, a closing parenthesis, the " (" before a
-# module name, or the end of the line.
+# module name, or the end of the line. Loon tunnel logs record "Net Environment:<SSID> IP:<ip>".
 SSID = re.compile(r"""SSID:(?:"[^"]*"|'[^']*'|.+?)(?=,|\)| \(|\n|$)""")
+LOON_NET_ENV = re.compile(r"(Net Environment:)(.*?)(?=\s+IP:|\n|$)")
+LOON_LOG_LINE = re.compile(
+    r"^(?P<ts>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})(?::(?P<ms>\d{3}))?\s+"
+    r"\[(?P<level>Error|Warn|Warning)\](?P<rest>.*)$"
+)
 SRC = re.compile(r"(\S+):\d+(?:\([^)]*\))? --> ")
 PROBLEM = re.compile(r"error|fail|timeout|timed out|refused|reset|unreachable|reject|denied", re.I)
+
+# Strict read-only Loon MCP allowlist: excludes all write/toggle tools, all active probes or
+# benchmarks (benchmark_*, dns_query, dns_benchmark, script_run, request_curl), capture reads,
+# and tools that return raw subscriptions/SSID definitions/headers/cookies (profile_get,
+# policy_get, request_get/trace).
+LOON_READONLY_TOOLS = frozenset({
+    "loon_status",
+    "loon_memory",
+    "loon_mode_status",
+    "loon_dns_status",
+    "loon_dns_cache_list",
+    "loon_mitm_status",
+    "loon_rewrite_status",
+    "loon_script_status",
+    "loon_capture_status",
+    "loon_request_status",
+    "loon_log_level_get",
+    "loon_log_list",
+    "loon_log_get",
+    "loon_rule_stats",
+    "loon_rule_list",
+    "loon_rule_info",
+    "loon_rule_search",
+    "loon_rule_explain",
+    "loon_rule_match",
+    "loon_rule_match_batch",
+    "loon_policy_list",
+    "loon_node_filter_list",
+    "loon_node_filter_get",
+    "loon_chain_list",
+    "loon_profile_list",
+    "loon_general_get",
+    "loon_request_list",
+    "loon_request_stats",
+    "loon_request_top",
+    "loon_request_routing",
+    "loon_request_analyze",
+    "loon_request_diagnose",
+})
+LOON_MCP_PROTOCOL_VERSION = "2025-03-26"
+LOON_MCP_MAX_BYTES = 2 * 1024 * 1024
 
 
 def mask(text) -> str:
     """Hide the home SSID; apply before any truncation so no part of the name survives."""
-    return SSID.sub("SSID:<home>", str(text))
+    out = SSID.sub("SSID:<home>", str(text))
+    return LOON_NET_ENV.sub(r"\1<home>", out)
+
+
+def config_secrets(cfg: dict[str, str]) -> list[str]:
+    return [cfg.get(key, "") for key in ("ROUTER_SECRET", "SURGE_KEY", "LOON_MCP_TOKEN") if cfg.get(key)]
+
+
+def redact_text(text, secrets=()) -> str:
+    out = mask(text)
+    for secret in secrets:
+        if secret:
+            out = out.replace(secret, "<key>")
+    return out
 
 
 def source_ip(payload: str) -> str | None:
@@ -131,9 +195,19 @@ def now() -> datetime:
     return datetime.now().astimezone()
 
 
-def api_open(request, timeout):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse 3xx redirects so Authorization / Mcp-Session-Id headers are never forwarded."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f"redirect refused ({msg})", headers, fp)
+
+
+def api_open(request, timeout, allow_redirects: bool = True):
     # Both finite GETs and the router log stream must bypass environment proxies.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    handlers = [urllib.request.ProxyHandler({})]
+    if not allow_redirects:
+        handlers.append(_NoRedirect())
+    opener = urllib.request.build_opener(*handlers)
     return opener.open(request, timeout=timeout)
 
 
@@ -173,6 +247,277 @@ def router_headers(cfg):
 def surge_headers(cfg):
     validate_key(cfg.get("SURGE_KEY", ""), "SURGE_KEY")
     return {"X-Key": cfg["SURGE_KEY"]} if cfg.get("SURGE_KEY") else {}
+
+
+def loon_headers(cfg):
+    token = validate_key(cfg.get("LOON_MCP_TOKEN", ""), "LOON_MCP_TOKEN")
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    }
+
+
+class LoonMCPError(RuntimeError):
+    """Error returned by the Loon MCP server (JSON-RPC error or tool isError)."""
+
+    def __init__(self, message: str, code: int | None = None):
+        super().__init__(message)
+        self.code = code
+
+
+def _check_no_resolve(obj: dict, label: str) -> None:
+    for key, val in obj.items():
+        if isinstance(key, str) and key.lower() == "resolve":
+            if key != "resolve" or val is not False:
+                raise ValueError(f"{label} only allows resolve=false (or omitted) in read-only netdiag mode")
+
+
+def validate_loon_call(tool: str, arguments: dict | None = None) -> dict:
+    """Validate a Loon MCP call against the read-only, zero-active-probe contract."""
+    if tool not in LOON_READONLY_TOOLS:
+        raise ValueError(f"Loon MCP tool {tool!r} is not in the read-only allowlist")
+    if arguments is None:
+        return {}
+    if not isinstance(arguments, dict):
+        raise ValueError("Loon MCP tool arguments must be a JSON object")
+    if tool == "loon_rule_match":
+        _check_no_resolve(arguments, "loon_rule_match")
+    if tool == "loon_rule_match_batch":
+        _check_no_resolve(arguments, "loon_rule_match_batch")
+        reqs = arguments.get("requests")
+        if not isinstance(reqs, list) or not all(isinstance(r, dict) for r in reqs):
+            raise ValueError("loon_rule_match_batch requires requests to be a JSON array of objects")
+        for item in reqs:
+            _check_no_resolve(item, "loon_rule_match_batch")
+    return arguments
+
+
+def _rpc_id_matches(actual, expected: int) -> bool:
+    """Strict JSON-RPC integer id match (rejects bool since True == 1 in Python)."""
+    return type(actual) is int and actual == expected
+
+
+def _decode_sse_event(data_lines: list[str]) -> dict | None:
+    payload = "\n".join(data_lines).strip()
+    if not payload:
+        return None
+    try:
+        msg = json.loads(payload)
+    except ValueError:
+        return None
+    return msg if isinstance(msg, dict) else None
+
+
+def parse_mcp_response(body: bytes, content_type: str, expected_id: int | None = None) -> dict:
+    """Parse an MCP Streamable HTTP response (either application/json or text/event-stream)."""
+    text = body.decode("utf-8")
+    ctype = (content_type or "").lower()
+    if "text/event-stream" in ctype or (not text.lstrip().startswith("{") and "data:" in text):
+        messages: list[dict] = []
+        data_lines: list[str] = []
+        for raw_line in text.splitlines():
+            line = raw_line.rstrip("\r")
+            if not line:
+                if data_lines:
+                    msg = _decode_sse_event(data_lines)
+                    data_lines = []
+                    if msg is not None:
+                        messages.append(msg)
+                continue
+            if line.startswith("data:"):
+                data_lines.append(line[5:].lstrip(" "))
+        if data_lines:
+            msg = _decode_sse_event(data_lines)
+            if msg is not None:
+                messages.append(msg)
+        if expected_id is not None:
+            for msg in messages:
+                if _rpc_id_matches(msg.get("id"), expected_id):
+                    return msg
+            raise LoonMCPError(f"no SSE response matching JSON-RPC id {expected_id}")
+        for msg in reversed(messages):
+            if "result" in msg or "error" in msg:
+                return msg
+        raise LoonMCPError("empty or unparseable SSE response from Loon MCP")
+    if not text.strip():
+        return {}
+    parsed = json.loads(text)
+    if not isinstance(parsed, dict):
+        raise LoonMCPError("Loon MCP returned a non-object JSON-RPC response")
+    if expected_id is not None and not _rpc_id_matches(parsed.get("id"), expected_id):
+        raise LoonMCPError(f"JSON-RPC id mismatch: expected {expected_id}, got {parsed.get('id')!r}")
+    return parsed
+
+
+def _read_sse_stream(resp, expected_id: int | None, limit: int = LOON_MCP_MAX_BYTES) -> dict:
+    """Read an SSE HTTP response incrementally and return as soon as the matching event arrives."""
+    total = 0
+    data_lines: list[str] = []
+    last_msg: dict | None = None
+
+    def flush() -> dict | None:
+        nonlocal last_msg
+        if not data_lines:
+            return None
+        msg = _decode_sse_event(data_lines)
+        data_lines.clear()
+        if msg is None:
+            return None
+        if expected_id is not None:
+            return msg if _rpc_id_matches(msg.get("id"), expected_id) else None
+        if "result" in msg or "error" in msg:
+            last_msg = msg
+            return msg
+        return None
+
+    while True:
+        raw = resp.readline(limit - total + 1)
+        if not raw:
+            break
+        total += len(raw)
+        if total > limit:
+            raise LoonMCPError(f"Loon MCP SSE response exceeded {limit} bytes")
+        line = raw.decode("utf-8").rstrip("\r\n")
+        if not line:
+            matched = flush()
+            if matched is not None:
+                return matched
+            continue
+        if line.startswith("data:"):
+            data_lines.append(line[5:].lstrip(" "))
+    matched = flush()
+    if matched is not None:
+        return matched
+    if expected_id is not None:
+        raise LoonMCPError(f"no SSE response matching JSON-RPC id {expected_id}")
+    if last_msg is not None:
+        return last_msg
+    raise LoonMCPError("empty or unparseable SSE response from Loon MCP")
+
+
+def unwrap_mcp_tool_result(msg: dict):
+    """Extract the decoded tool payload from a JSON-RPC tools/call response."""
+    if "error" in msg and msg["error"] is not None:
+        err = msg["error"]
+        if isinstance(err, dict):
+            raise LoonMCPError(str(err.get("message") or err), code=err.get("code"))
+        raise LoonMCPError(str(err))
+    result = msg.get("result")
+    if not isinstance(result, dict):
+        raise LoonMCPError("missing result in Loon MCP tools/call response")
+    texts = [
+        item.get("text", "")
+        for item in (result.get("content") or [])
+        if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)
+    ]
+    combined = "\n".join(texts).strip()
+    if result.get("isError"):
+        raise LoonMCPError(combined or "Loon MCP tool returned an error")
+    if combined:
+        try:
+            return json.loads(combined)
+        except ValueError:
+            return {"text": combined}
+    if "structuredContent" in result:
+        return result["structuredContent"]
+    return result
+
+
+class LoonMCPClient:
+    """Minimal stdlib Streamable HTTP MCP client for read-only Loon diagnostics."""
+
+    def __init__(self, cfg: dict[str, str]):
+        url = (cfg.get("LOON_MCP_URL") or "").strip()
+        if not url:
+            raise RuntimeError("LOON_MCP_URL not configured")
+        self.url = url
+        self.base_headers = loon_headers(cfg)
+        self.session_id: str | None = None
+        self._initialized = False
+        self._req_id = 0
+
+    def _next_id(self) -> int:
+        self._req_id += 1
+        return self._req_id
+
+    def _post(self, payload: dict, timeout: float = 8, expect_id: int | None = None) -> dict:
+        headers = dict(self.base_headers)
+        if self.session_id:
+            headers["Mcp-Session-Id"] = self.session_id
+        req = urllib.request.Request(
+            self.url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with api_open(req, timeout, allow_redirects=False) as resp:
+            sid = resp.headers.get("Mcp-Session-Id")
+            if sid:
+                self.session_id = sid
+            ctype = resp.headers.get("Content-Type", "")
+            if "text/event-stream" in ctype.lower() and hasattr(resp, "readline"):
+                return _read_sse_stream(resp, expect_id)
+            body = resp.read(LOON_MCP_MAX_BYTES + 1)
+            if len(body) > LOON_MCP_MAX_BYTES:
+                raise LoonMCPError(f"Loon MCP response exceeded {LOON_MCP_MAX_BYTES} bytes")
+        if not body or not body.strip():
+            return {}
+        return parse_mcp_response(body, ctype, expected_id=expect_id)
+
+    def initialize(self, timeout: float = 8) -> None:
+        if self._initialized:
+            return
+        req_id = self._next_id()
+        resp = self._post(
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": LOON_MCP_PROTOCOL_VERSION,
+                    "capabilities": {},
+                    "clientInfo": {"name": "proxy-config-netdiag", "version": "1.0"},
+                },
+            },
+            timeout=timeout,
+            expect_id=req_id,
+        )
+        if "error" in resp and resp["error"] is not None:
+            err = resp["error"]
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise LoonMCPError(f"MCP initialize failed: {msg}", code=err.get("code") if isinstance(err, dict) else None)
+        result = resp.get("result")
+        proto = result.get("protocolVersion") if isinstance(result, dict) else None
+        if not isinstance(proto, str) or not proto.strip():
+            raise LoonMCPError("MCP initialize returned invalid result or missing protocolVersion")
+        try:
+            self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            # Only tolerate servers that do not expose notification-only POST handling.
+            if exc.code not in (404, 405):
+                raise
+        self._initialized = True
+
+    def call(self, tool: str, arguments: dict | None = None, timeout: float = 8):
+        clean_args = validate_loon_call(tool, arguments)
+        self.initialize(timeout=timeout)
+        req_id = self._next_id()
+        resp = self._post(
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "method": "tools/call",
+                "params": {"name": tool, "arguments": clean_args},
+            },
+            timeout=timeout,
+            expect_id=req_id,
+        )
+        return unwrap_mcp_tool_result(resp)
+
+
+def loon_call(cfg: dict[str, str], tool: str, arguments: dict | None = None, timeout: float = 8):
+    return LoonMCPClient(cfg).call(tool, arguments, timeout=timeout)
 
 
 _surge_last: list[str] = []
@@ -1120,8 +1465,109 @@ def table(header: list[str], rows: list[list], limit: int = 60) -> str:
     return "\n".join(lines)
 
 
+def parse_loon_log(content: str, start: datetime, end: datetime, secrets=()) -> list[dict]:
+    """Extract [Error] and [Warn] entries inside [start, end] from a Loon tunnel log snippet."""
+    tz = start.tzinfo
+    entries: list[dict] = []
+    for raw in (content or "").splitlines():
+        m = LOON_LOG_LINE.match(raw)
+        if not m:
+            continue
+        try:
+            ts = datetime.strptime(m["ts"], "%Y/%m/%d %H:%M:%S").replace(
+                microsecond=int(m["ms"] or 0) * 1000,
+                tzinfo=tz,
+            )
+        except ValueError:
+            continue
+        if start <= ts <= end:
+            entries.append({
+                "ts": ts,
+                "time": ts.strftime("%H:%M:%S"),
+                "level": "error" if m["level"] == "Error" else "warn",
+                "detail": redact_text(m["rest"].strip(), secrets),
+            })
+    return entries
+
+
+def _as_dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _fmt_ts(ts, tz) -> tuple[float, str, bool]:
+    """Safely convert a Unix seconds/milliseconds timestamp into (sort_key, HH:MM:SS, valid)."""
+    if isinstance(ts, (int, float)) and not isinstance(ts, bool):
+        try:
+            if isinstance(ts, int):
+                secs = ts / 1000.0 if abs(ts) > 10**11 else float(ts)
+            else:
+                secs = ts / 1000.0 if abs(ts) > 1e11 else ts
+            dt = datetime.fromtimestamp(secs, tz=tz)
+            return dt.timestamp(), dt.strftime("%H:%M:%S"), True
+        except (OverflowError, OSError, ValueError, TypeError):
+            return 0.0, "", False
+    return 0.0, str(ts or ""), True
+
+
+def _validate_loon_nested(tool: str, data: dict, tz) -> list[str]:
+    """Detect malformed nested fields in Loon tool payloads so collect records INCOMPLETE."""
+    issues: list[str] = []
+    if tool == "loon_status":
+        for field in ("connections", "traffic"):
+            if field in data and data[field] is not None and not isinstance(data[field], dict):
+                issues.append(f"{field} is {type(data[field]).__name__} (expected object)")
+    elif tool == "loon_dns_status":
+        if "ssidServers" in data and data["ssidServers"] is not None:
+            servers = data["ssidServers"]
+            if not isinstance(servers, list) or any(not isinstance(s, str) for s in servers):
+                issues.append("ssidServers must be a list of strings")
+    elif tool == "loon_request_list":
+        for req in _loon_list_items(data):
+            ts = req.get("startTime") or req.get("startedAt") or req.get("time")
+            if ts is not None:
+                _, _, ok = _fmt_ts(ts, tz)
+                if not ok:
+                    issues.append("invalid or out-of-range request timestamp")
+                    break
+    return issues
+
+
+def _fmt_mib(num) -> str:
+    return f"{num / (1024 * 1024):.1f} MiB" if isinstance(num, (int, float)) and not isinstance(num, bool) else "?"
+
+
+def _loon_top_items(data) -> list[dict]:
+    """Normalize loon_request_top items across possible key names (items/groups/top)."""
+    if not isinstance(data, dict):
+        return []
+    for key in ("items", "groups", "top", "results"):
+        val = data.get(key)
+        if isinstance(val, list):
+            return [x for x in val if isinstance(x, dict)]
+    return []
+
+
+def _loon_list_items(data) -> list[dict]:
+    if not isinstance(data, dict):
+        return []
+    for key in ("items", "requests", "results"):
+        val = data.get(key)
+        if isinstance(val, list):
+            return [x for x in val if isinstance(x, dict)]
+    return []
+
+
+def _loon_host_of(item: dict) -> str:
+    for key in ("key", "name", "domain", "host", "remoteHost", "url"):
+        val = item.get(key)
+        if isinstance(val, str) and val:
+            return val
+    return "?"
+
+
 def build_report(ctx: dict) -> str:
     start, end, ips = ctx["start"], ctx["end"], ctx["devices"]
+    secrets = ctx.get("secrets") or ()
     out = [f"# netdiag {start:%Y-%m-%d %H:%M:%S} → {end:%H:%M:%S} ({start:%z})", ""]
     out.append("## Sources")
     for line in ctx["sources"]:
@@ -1129,22 +1575,111 @@ def build_report(ctx: dict) -> str:
 
     router = [(r, parse_router(r["payload"])) for r in ctx["router"]]
     surge = ctx["surge"]
+    loon = _as_dict(ctx.get("loon"))
     active = ctx.get("router_connections")
 
     out += ["", "## Problems"]
-    problems = []
+    problems: list[tuple[tuple[int, float, str], list]] = []
     for req in surge:
         issues = surge_problems(req)
         if issues:
-            problems.append([surge_time(req), "surge", surge_host(req), req.get("policyName", ""),
-                             "; ".join(issues)])
+            t_str = surge_time(req)
+            ts_val = req.get("startDate")
+            sort_key = (0, float(ts_val), t_str) if isinstance(ts_val, (int, float)) else (1, 0.0, t_str)
+            problems.append((sort_key, [t_str, "surge", surge_host(req), req.get("policyName", ""),
+                                        "; ".join(issues)]))
     for row, parsed in router:
         if row.get("level") not in ("info", None) or (parsed and "REJECT" in (parsed["policy"] or "")):
-            problems.append([row["t"][11:19], f"router/{row.get('level')}",
-                             parsed["host"] if parsed else "", parsed["policy"] if parsed else "",
-                             mask(row["payload"])[:240]])
+            try:
+                r_ts = datetime.fromisoformat(row["t"]).timestamp()
+                sort_key = (0, r_ts, row["t"][11:19])
+            except (ValueError, KeyError, TypeError):
+                sort_key = (1, 0.0, str(row.get("t", ""))[11:19])
+            problems.append((sort_key, [row["t"][11:19], f"router/{row.get('level')}",
+                                        parsed["host"] if parsed else "", parsed["policy"] if parsed else "",
+                                        mask(row["payload"])[:240]]))
+    # Aggregate repeated Loon tunnel [Error]/[Warn] lines using full datetime so midnight wraps stay ordered.
+    loon_log_agg: dict[tuple[str, str], dict] = {}
+    for entry in loon.get("log_issues") or []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("detail"), str):
+            continue
+        level = str(entry.get("level") or "warn")
+        key = (level, entry["detail"][:160])
+        entry_ts = entry.get("ts")
+        entry_time = str(entry.get("time") or "")
+        slot = loon_log_agg.get(key)
+        if slot is None:
+            loon_log_agg[key] = {"ts": entry_ts, "time": entry_time, "count": 1, "detail": entry["detail"]}
+        else:
+            if isinstance(entry_ts, datetime) and (not isinstance(slot["ts"], datetime) or entry_ts > slot["ts"]):
+                slot["ts"] = entry_ts
+                slot["time"] = entry_time
+            elif not isinstance(slot["ts"], datetime) and entry_time > slot["time"]:
+                slot["time"] = entry_time
+            slot["count"] += 1
+    for (level, _), slot in loon_log_agg.items():
+        prefix = f"{slot['count']}x " if slot["count"] > 1 else ""
+        sort_key = (0, slot["ts"].timestamp(), slot["time"]) if isinstance(slot["ts"], datetime) else (1, 0.0, slot["time"])
+        problems.append((sort_key, [slot["time"], f"loon/{level}", "", "", (prefix + slot["detail"])[:240]]))
+    for req in _loon_list_items(loon.get("failed_requests")):
+        ts_key, t_str, _ok = _fmt_ts(req.get("startTime") or req.get("startedAt") or req.get("time"), start.tzinfo)
+        host = _loon_host_of(req)
+        policy = str(req.get("policyPath") or req.get("policy") or req.get("node") or "")
+        detail = "; ".join(
+            x for x in (
+                f"status={req.get('status')}" if req.get("status") else "",
+                str(req.get("error") or ""),
+                f"rule={req.get('rule')}" if req.get("rule") else "",
+            ) if x
+        ) or "failed"
+        sort_key = (0, ts_key, t_str) if ts_key else (1, 0.0, t_str)
+        problems.append((sort_key, [t_str, "loon/request", host, policy, detail[:240]]))
     problems.sort(key=lambda p: p[0])
-    out.append(table(["time", "source", "host", "policy", "detail"], problems) if problems else "none found")
+    out.append(table(["time", "source", "host", "policy", "detail"], [row for _, row in problems]) if problems else "none found")
+
+    st = _as_dict(loon.get("status"))
+    if st:
+        mem = _as_dict(loon.get("memory"))
+        dns = _as_dict(loon.get("dns"))
+        rules = _as_dict(loon.get("rules"))
+        req_st = _as_dict(loon.get("request_status"))
+        conns = _as_dict(st.get("connections"))
+        traffic = _as_dict(st.get("traffic"))
+        raw_ssid_servers = dns.get("ssidServers")
+        if isinstance(raw_ssid_servers, list):
+            ssid_servers = ",".join(str(s) for s in raw_ssid_servers if isinstance(s, (str, int, float))) or "none"
+        else:
+            ssid_servers = "none"
+        out += ["", "## Loon summary"]
+        summary_rows = [
+            ["profile / mode", f"{st.get('activeProfile', '?')} · flow={st.get('flowMode', '?')} · proxy={st.get('proxyMode', '?')}"],
+            ["uptime / memory", f"{st.get('uptimeSeconds', '?')} s · used {_fmt_mib(mem.get('usedBytes'))} / peak {_fmt_mib(mem.get('peakBytes'))} / avail {_fmt_mib(mem.get('availableBytes'))}"],
+            ["connections (session)", f"total {conns.get('total', '?')} (direct {conns.get('direct', '?')}, proxy {conns.get('proxy', '?')}, reject {conns.get('reject', '?')})"],
+            ["traffic (session)", f"direct {_fmt_mib(traffic.get('directBytes'))}, proxy {_fmt_mib(traffic.get('proxyBytes'))}"],
+            ["rules / retention", f"{rules.get('count', '?')} enabled rules · retention={'on' if req_st.get('retentionEnabled') else 'off'}"],
+            ["DNS", f"ipMode={dns.get('ipMode', '?')}, ssidServers={ssid_servers}, fallback={dns.get('fallback', '?')}"],
+        ]
+        out.append(table(["metric", "value"], summary_rows))
+
+    loon_top_domains = _loon_top_items(loon.get("top_domain"))
+    if loon_top_domains:
+        out += ["", f"## Loon top domains in window ({len(loon_top_domains)})"]
+        rows = []
+        for item in loon_top_domains:
+            rows.append([
+                _loon_host_of(item),
+                item.get("count", item.get("total", "?")),
+                item.get("failed", 0),
+                item.get("rejected", 0),
+                _fmt_mib(item.get("downloadBytes")) if "downloadBytes" in item else "",
+            ])
+        out.append(table(["domain", "n", "failed", "rejected", "download"], rows))
+
+    loon_rejected = _loon_top_items(loon.get("rejected_top"))
+    if loon_rejected:
+        out += ["", f"## Loon rejected in window ({len(loon_rejected)}; intended blocks unless a wanted host is here)"]
+        rows = [[_loon_host_of(item), item.get("count", item.get("total", "?"))] for item in loon_rejected]
+        out.append(table(["domain", "n"], rows))
 
     if surge:
         out += ["", f"## Surge requests ({len(surge)})"]
@@ -1193,6 +1728,14 @@ def build_report(ctx: dict) -> str:
                 "Surge sent these to the router (DIRECT at home); the router's rule decided the exit."]
         out.append(", ".join(both[:80]) or "none")
 
+    if loon_top_domains and parsed_rows:
+        loon_hosts = {_loon_host_of(item).rsplit(":", 1)[0] for item in loon_top_domains}
+        both_loon = sorted(loon_hosts & {p["host"] for p in parsed_rows})
+        out += ["", f"## Hosts seen by both Loon and the router ({len(both_loon)})",
+                "Hosts observed in both Loon top domains and router logs within the window "
+                "(co-occurrence only; inspect loon-request-routing.json to confirm DIRECT handoff)."]
+        out.append(", ".join(both_loon[:80]) or "none")
+
     if active is not None:
         out += ["", f"## Router active connections now ({len(active)})",
                 "Snapshot at collection time; these connections may have started before the window."]
@@ -1205,11 +1748,11 @@ def build_report(ctx: dict) -> str:
         out.append(table(["host/IP", "net/port", "rule", "policy chain"], rows)
                    if rows else "No active router connections from the device at collection time.")
 
-    if not surge and not router:
+    if not surge and not router and not loon_top_domains:
         out += ["", "No new request or router log records collected in this window. "
                 "This does not establish that the device had no traffic; check source coverage and the recorder."]
     out += ["", f"Session files: {ctx['session']}"]
-    return mask("\n".join(out)) + "\n"
+    return redact_text("\n".join(out), secrets) + "\n"
 
 
 # ---------------------------------------------------------------- commands
@@ -1229,6 +1772,21 @@ def last_status(source: str) -> dict | None:
 
 
 def probe(cfg, source: str) -> str:
+    if source == "loon":
+        if not cfg.get("LOON_MCP_URL"):
+            return "not configured"
+        secrets = config_secrets(cfg)
+        try:
+            st = loon_call(cfg, "loon_status", {}, timeout=4)
+            if not isinstance(st, dict):
+                return f"unexpected response ({type(st).__name__})"
+            return "reachable"
+        except ValueError as exc:
+            return f"config error: {redact_text(exc, secrets)}"
+        except urllib.error.HTTPError as exc:
+            return f"HTTP {exc.code} (check LOON_MCP_TOKEN)"
+        except Exception as exc:  # noqa: BLE001
+            return f"unreachable ({type(exc).__name__})"
     key = "ROUTER_API" if source == "router" else "SURGE_API"
     if not cfg.get(key):
         return "not configured"
@@ -1239,6 +1797,131 @@ def probe(cfg, source: str) -> str:
         return f"HTTP {exc.code} (check the key)"
     except Exception as exc:  # noqa: BLE001
         return f"unreachable ({type(exc).__name__})"
+
+
+def probe_loon_summary(cfg: dict[str, str]) -> str:
+    """Rich one-line status for Loon MCP used by cmd_status."""
+    if not cfg.get("LOON_MCP_URL"):
+        return "not configured"
+    secrets = config_secrets(cfg)
+    try:
+        client = LoonMCPClient(cfg)
+        st = client.call("loon_status", {}, timeout=4)
+    except ValueError as exc:
+        return f"config error: {redact_text(exc, secrets)}"
+    except urllib.error.HTTPError as exc:
+        return f"HTTP {exc.code} (check LOON_MCP_TOKEN)"
+    except Exception as exc:  # noqa: BLE001
+        return f"unreachable ({type(exc).__name__})"
+    if not isinstance(st, dict):
+        return f"unexpected response ({type(st).__name__})"
+    safe_st = redact_json(st, secrets)
+    parts = [f"mode={safe_st.get('flowMode', '?')}", str(safe_st.get("proxyMode") or "?")]
+    try:
+        req_st = client.call("loon_request_status", {}, timeout=4)
+        if isinstance(req_st, dict):
+            parts.append(f"retention={'on' if req_st.get('retentionEnabled') else 'off'}")
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        mem = client.call("loon_memory", {}, timeout=4)
+        if isinstance(mem, dict) and "usedBytes" in mem:
+            parts.append(f"mem={_fmt_mib(mem['usedBytes'])}")
+    except Exception:  # noqa: BLE001
+        pass
+    return redact_text(f"live reachable ({', '.join(parts)}; on-demand, no background poller)", secrets)
+
+
+def collect_loon(cfg: dict[str, str], start: datetime, end: datetime, save, sources: list[str], gaps: list[str]) -> dict:
+    """Collect on-demand read-only diagnostics from Loon MCP if configured and reachable."""
+    if not cfg.get("LOON_MCP_URL"):
+        sources.append("Loon MCP: not configured")
+        return {}
+    secrets = config_secrets(cfg)
+    try:
+        client = LoonMCPClient(cfg)
+        st = client.call("loon_status", {}, timeout=5)
+    except ValueError as exc:
+        msg = redact_text(exc, secrets)
+        gaps.append(f"Loon MCP config error: {msg}")
+        sources.append(f"Loon MCP: config error ({msg})")
+        return {}
+    except urllib.error.HTTPError as exc:
+        sources.append(f"Loon MCP: HTTP {exc.code} (check LOON_MCP_TOKEN)")
+        return {}
+    except Exception as exc:  # noqa: BLE001
+        sources.append(f"Loon MCP: unreachable ({type(exc).__name__})")
+        return {}
+
+    if not isinstance(st, dict):
+        save("loon-status.json", redact_json({"error": f"unexpected type {type(st).__name__}", "data": st}, secrets))
+        gaps.append(f"Loon loon_status returned unexpected type {type(st).__name__}")
+        sources.append(f"Loon MCP: malformed loon_status ({type(st).__name__})")
+        return {}
+
+    safe_st = redact_json(st, secrets)
+    for issue in _validate_loon_nested("loon_status", safe_st, start.tzinfo):
+        gaps.append(f"Loon loon_status malformed field: {issue}")
+    loon: dict = {"status": safe_st}
+
+    def fetch(tool: str, arguments: dict, file_name: str, key: str | None = None):
+        try:
+            data = client.call(tool, arguments, timeout=8)
+        except Exception as exc:  # noqa: BLE001
+            err_text = redact_text(exc, secrets)
+            save(file_name, {"error": err_text})
+            gaps.append(f"Loon {tool} failed: {type(exc).__name__}: {err_text[:120]}")
+            return None
+        safe_data = redact_json(data, secrets)
+        if not isinstance(safe_data, dict):
+            save(file_name, {"error": f"unexpected type {type(safe_data).__name__}", "data": safe_data})
+            gaps.append(f"Loon {tool} returned unexpected type {type(safe_data).__name__}")
+            return None
+        for issue in _validate_loon_nested(tool, safe_data, start.tzinfo):
+            gaps.append(f"Loon {tool} malformed field: {issue}")
+        save(file_name, safe_data)
+        if key is not None:
+            loon[key] = safe_data
+        return safe_data
+
+    mem = fetch("loon_memory", {}, "loon-memory.json", "memory")
+    save("loon-status.json", {"status": safe_st, "memory": mem})
+    fetch("loon_dns_status", {}, "loon-dns.json", "dns")
+    fetch("loon_rule_stats", {}, "loon-rules.json", "rules")
+    req_st = fetch("loon_request_status", {}, "loon-request-status.json", "request_status")
+    log_tail = fetch("loon_log_get", {"tail": True}, "loon-log-tail.json")
+    if isinstance(log_tail, dict) and isinstance(log_tail.get("content"), str):
+        loon["log_issues"] = parse_loon_log(log_tail["content"], start, end, secrets=secrets)
+        if isinstance(log_tail.get("offset"), int) and log_tail["offset"] > 0:
+            sources.append("Loon tunnel log: tail 16 KiB only (older entries in window may be omitted)")
+
+    retention_on = bool(isinstance(req_st, dict) and req_st.get("accessAllowed") and req_st.get("retentionEnabled"))
+    if retention_on:
+        window = {
+            "since": start.isoformat(timespec="seconds"),
+            "until": end.isoformat(timespec="seconds"),
+        }
+        fetch("loon_request_stats", window, "loon-request-stats.json", "request_stats")
+        fetch("loon_request_top", {**window, "groupBy": "domain", "limit": 30},
+              "loon-request-top-domain.json", "top_domain")
+        fetch("loon_request_top", {**window, "groupBy": "policy", "limit": 20},
+              "loon-request-top-policy.json", "top_policy")
+        fetch("loon_request_routing", window, "loon-request-routing.json", "routing")
+        fetch("loon_request_list", {**window, "status": ["failed", "mitm_failed"], "limit": 50},
+              "loon-requests-failed.json", "failed_requests")
+        fetch("loon_request_top", {**window, "groupBy": "domain", "status": ["rejected"], "limit": 30},
+              "loon-requests-rejected.json", "rejected_top")
+        sources.append(
+            f"Loon MCP: reachable (mode={safe_st.get('flowMode', '?')}, {safe_st.get('proxyMode', '?')}, retention=on)"
+        )
+    else:
+        reason = "retention=off; enable Retain Request Records in Loon for per-request stats"
+        if isinstance(req_st, dict) and not req_st.get("accessAllowed", True):
+            reason = "network diagnostics access disabled on Loon"
+        sources.append(
+            f"Loon MCP: reachable (mode={safe_st.get('flowMode', '?')}, {safe_st.get('proxyMode', '?')}, {reason})"
+        )
+    return loon
 
 
 def v6_status_line(cfg: dict) -> str:
@@ -1266,6 +1949,7 @@ def cmd_status(_args) -> int:
         st = last_status(source)
         rec = f"{st['state']}{' via ' + st['route'] if st.get('route') else ''} since {st['t']}" if st else "no status yet"
         print(f"{source}: live {probe(cfg, source)}; recorder {rec}")
+    print(f"loon: {probe_loon_summary(cfg)}")
     if cfg.get("SURGE_API_USB"):
         host, port = USBMUX.split(":")
         try:
@@ -1325,6 +2009,8 @@ def cmd_collect(args) -> int:
     else:
         sources.append(f"router API: {state}")
 
+    loon = collect_loon(cfg, start, end, save, sources, gaps)
+
     surge_rows = read_records("surge", start, end)
     live = []
     state = probe(cfg, "surge")
@@ -1342,18 +2028,21 @@ def cmd_collect(args) -> int:
                 save(name, {"error": str(exc)})
                 gaps.append(f"Surge {path} failed: {type(exc).__name__}")
         sources.append(f"Surge API: reachable via {surge_route(cfg)}, so Surge is the active VPN")
+    elif loon.get("status"):
+        sources.append(f"Surge API: {state}")
     else:
         sources.append(f"Surge API: {state}; if the repro used QX or Loon, only the router view exists")
     surge, earlier = merge_surge(surge_rows, live, start, end)
     save("surge-requests.json", surge)
-    sources.append(f"Surge requests started in window: {len(surge)}"
-                   + (f"; {earlier} earlier requests were still updated in it (not listed)" if earlier else ""))
-    missed, unsegmented = id_gaps(surge)
-    if missed is None:
-        sources.append("Surge missed-request estimate: not possible (no recorder session data in window)")
-    elif missed or unsegmented:
-        sources.append(f"Surge request ids skipped in window: {missed} (possibly missed by the poll; counts are a lower bound)"
-                       + (f"; {unsegmented} requests without session data not compared" if unsegmented else ""))
+    if surge or state == "reachable":
+        sources.append(f"Surge requests started in window: {len(surge)}"
+                       + (f"; {earlier} earlier requests were still updated in it (not listed)" if earlier else ""))
+        missed, unsegmented = id_gaps(surge)
+        if missed is None:
+            sources.append("Surge missed-request estimate: not possible (no recorder session data in window)")
+        elif missed or unsegmented:
+            sources.append(f"Surge request ids skipped in window: {missed} (possibly missed by the poll; counts are a lower bound)"
+                           + (f"; {unsegmented} requests without session data not compared" if unsegmented else ""))
     sources += [f"INCOMPLETE: {g}" for g in gaps]
     for st in (last_status("router"), last_status("surge")):
         if st:
@@ -1361,7 +2050,8 @@ def cmd_collect(args) -> int:
                            + (f" ({st['error']})" if st.get("error") else ""))
 
     ctx = {"start": start, "end": end, "devices": device_ips(cfg), "sources": sources,
-           "router": router_rows, "router_connections": mine, "surge": surge, "session": session}
+           "router": router_rows, "router_connections": mine, "surge": surge, "loon": loon,
+           "secrets": config_secrets(cfg), "session": session}
     report = build_report(ctx)
     (session / "report.md").write_text(report, encoding="utf-8")
     print(report)
@@ -1370,10 +2060,37 @@ def cmd_collect(args) -> int:
 
 def cmd_get(args) -> int:
     cfg = load_config()
+    secrets = config_secrets(cfg)
+    raw_tool_args = getattr(args, "tool_args", None)
+    has_tool_args = isinstance(raw_tool_args, str)
+    if args.source == "loon":
+        tool_args: dict = {}
+        if has_tool_args:
+            try:
+                parsed = json.loads(raw_tool_args)
+            except ValueError as exc:
+                print(f"invalid --tool-args JSON: {redact_text(exc, secrets)}", file=sys.stderr)
+                return 2
+            if not isinstance(parsed, dict):
+                print("--tool-args must be a JSON object", file=sys.stderr)
+                return 2
+            tool_args = parsed
+        try:
+            data = loon_call(cfg, args.path, tool_args)
+        except ValueError as exc:
+            print(redact_text(exc, secrets), file=sys.stderr)
+            return 2
+        except (LoonMCPError, urllib.error.HTTPError, urllib.error.URLError, OSError, RuntimeError) as exc:
+            print(f"Loon MCP error: {redact_text(exc, secrets)}", file=sys.stderr)
+            return 1
+        print(json.dumps(redact_json(data, secrets), ensure_ascii=False, indent=1))
+        return 0
+    if has_tool_args:
+        print("--tool-args is only supported for source=loon", file=sys.stderr)
+        return 2
     if not args.path.startswith("/"):
         print("path must start with /", file=sys.stderr)
         return 2
-    secrets = [cfg.get(key, "") for key in ("ROUTER_SECRET", "SURGE_KEY")]
     print(json.dumps(redact_json(api_get(cfg, args.source, args.path), secrets), ensure_ascii=False, indent=1))
     return 0
 
@@ -1388,8 +2105,10 @@ def main(argv=None) -> int:
     p.add_argument("--since", type=parse_since, default=timedelta(minutes=15))
     p.set_defaults(func=cmd_collect)
     p = sub.add_parser("get")
-    p.add_argument("source", choices=["surge", "router"])
-    p.add_argument("path")
+    p.add_argument("source", choices=["surge", "router", "loon"])
+    p.add_argument("path", help="API path (/...) for surge/router, or read-only MCP tool name (loon_*) for loon")
+    p.add_argument("--tool-args", dest="tool_args", default=None,
+                   help="JSON object arguments for source=loon (read-only tools only)")
     p.set_defaults(func=cmd_get)
     args = ap.parse_args(argv)
     return args.func(args)
