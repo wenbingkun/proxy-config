@@ -80,6 +80,38 @@ def main():
     assert not check.scan_text(f'# Source: {dynamic}\n^https://fixture.invalid url 302 {dynamic}', 'fixture', 'qx')
     spaced = check.scan_text(f'[Script]\nfixture = type=http-response, script-path = {dynamic}', 'fixture', 'surge')
     assert spaced and validate(spaced)[1]
+    # Loon 3.5.1+ modern [Script]/[Rewrite] resource syntax must be governed just like script-path=.
+    for line, expected_field in (
+        (f'response if ${{url}} ~= /^https:\\/\\/a\\.test/ then script("{dynamic}") with requires_body=true', 'script'),
+        (f"response if ${{url}} ~= /^https:\\/\\/a\\.test/ then script('{dynamic}')", 'script'),
+        (f'response if ${{url}} ~= /^https:\\/\\/a\\.test/ then script(`{dynamic}`)', 'script'),
+        (f'response if ${{url}} ~= /^https:\\/\\/a\\.test/ then response.json.jq_file("{dynamic}")', 'jq_file'),
+        (f'response if ${{url}} ~= /^https:\\/\\/a\\.test/ then response.body.mock_file("json", "{dynamic}", 200)', 'mock_file'),
+        (f'http-response ^https:\\/\\/a\\.test jq-path = {dynamic}', 'jq-path'),
+        (f'http-response ^https:\\/\\/a\\.test data-path = "{dynamic}"', 'data-path'),
+    ):
+        found = check.scan_text(f'[Script]\n{line}', 'loon/plugins/Fixture.plugin', 'loon')
+        assert len(found) == 1 and found[0].field == expected_field and validate(found)[1], (line, found)
+        pinned_found = check.scan_text(f'[Script]\n{line.replace(dynamic, pinned)}', 'loon/plugins/Fixture.plugin', 'loon')
+        assert len(pinned_found) == 1 and not validate(pinned_found)[1], (line, pinned_found)
+    # Quoted URLs preserve inner quotes/parens; mismatched quotes and query-param keys are ignored.
+    quoted_url = pinned.replace("test.js", "a'b(1)")
+    quoted_edge = check.scan_text(
+        f'[Script]\nresponse if ${{url}} ~= /^https:\\/\\/a\\.test/ then script("{quoted_url}")',
+        'loon/plugins/Fixture.plugin',
+        'loon',
+    )
+    assert len(quoted_edge) == 1 and quoted_edge[0].url.endswith("/a'b(1)"), quoted_edge
+    assert not check.scan_text(
+        f'[Rewrite]\nresponse if ${{url}} ~= /^https:\\/\\/a\\.test/ then redirect("https://a.test/?data-path={dynamic}&script-path={dynamic}")',
+        'loon/plugins/Fixture.plugin',
+        'loon',
+    )
+    assert not check.scan_text(
+        f'[Script]\nresponse if ${{url}} ~= /^https:\\/\\/a\\.test/ then script("{dynamic}\')',
+        'loon/plugins/Fixture.plugin',
+        'loon',
+    )
     managed = check.scan_text(f'#!MANAGED-CONFIG {dynamic} interval=86400', 'fixture', 'surge')
     assert managed and validate(managed)[1]
     assert validate([check.Reference(pinned.replace(sha, sha[:7]), 'qx', 'script', 'fixture', 'executable')])[1]

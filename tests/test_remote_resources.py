@@ -511,8 +511,12 @@ def test_parse_mutable_container_syntax() -> None:
         "[Rewrite]\n"
         "^https:\\/\\/api\\.example\\/v1\\/ad reject-200\n"
         'response if ${url} ~= /^https:\\/\\/api\\.example\\/mine/ then jq_file("https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/jq/bilibili.mine.jq")\n'
-        'response if ${url} ~= /^https:\\/\\/api\\.example\\/tab/ then jq_file("https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/jq/bilibili.tab.jq")\n'
+        'response if ${url} ~= /^https:\\/\\/api\\.example\\/tab/ then jq_file(\'https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/jq/bilibili.tab.jq\')\n'
+        'response if ${url} ~= /^https:\\/\\/api\\.example\\/mock/ then response.body.mock_file("json", "https://cdn.example/mock(1).json", 200)\n'
         'response if ${url} ~= /^https:\\/\\/api\\.example\\/json/ then script("https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js", timeout=10)\n'
+        'response if ${url} ~= /^https:\\/\\/api\\.example\\/bt/ then script(`https://cdn.example/backtick.js`)\n'
+        'response if ${url} ~= /^https:\\/\\/api\\.example\\/q/ then script("https://cdn.example/a\'b(2)")\n'
+        'response if ${url} ~= /^https:\\/\\/api\\.example\\/redir/ then redirect("https://redirect.example/?data-path=https://ignored.example/d&script-path=https://ignored.example/s")\n'
         "^https:\\/\\/api\\.example\\/plain 302 https://redirect.example/landing\n"
         "[Script]\n"
         "http-request ^https:\\/\\/api\\.example\\/req script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.protobuf.request.js\n"
@@ -527,8 +531,11 @@ def test_parse_mutable_container_syntax() -> None:
     assert parsed_loon["mitm_hostnames"] == ["api.bilibili.com", "app.bilibili.com", "www.bilibili.com"], parsed_loon
     assert parsed_loon["mitm_count"] == 3
     assert parsed_loon["scripts"] == sorted([
+        "https://cdn.example/a'b(2)",
+        "https://cdn.example/backtick.js",
         "https://cdn.example/data.json",
         "https://cdn.example/extra.jq",
+        "https://cdn.example/mock(1).json",
         "https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js",
         "https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.protobuf.request.js",
         "https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.protobuf.response.js",
@@ -536,7 +543,10 @@ def test_parse_mutable_container_syntax() -> None:
         "https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/jq/bilibili.mine.jq",
         "https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/jq/bilibili.tab.jq",
     ]), parsed_loon["scripts"]
-    assert parsed_loon["other_urls"] == ["https://redirect.example/landing"], parsed_loon["other_urls"]
+    assert parsed_loon["other_urls"] == [
+        "https://redirect.example/?data-path=https://ignored.example/d&script-path=https://ignored.example/s",
+        "https://redirect.example/landing",
+    ], parsed_loon["other_urls"]
     assert parsed_loon["rules"] == [
         "AND,((DOMAIN,a.test),(OR,(DOMAIN,b.test))),PROXY",
         "DOMAIN-SUFFIX,bsbsb.top,PROXY",
@@ -1019,6 +1029,8 @@ def main() -> int:
     qx_icons = sum(r.kind == "icon" and check.client_of(r.source) == "qx" for r in resources)
     assert qx_icons == 33, qx_icons
     assert all(not check.is_skipped_url(url) for url in urls)
+    assert check.is_skipped_url("http://connectivitycheck.platform.hicloud.com/generate_204")
+    assert not any("connectivitycheck.platform.hicloud.com" in url for url in urls)
     assert any(resource.kind == "shellcrash-template" for resource in resources)
     assert any(resource.source.startswith("quantumultx/") for resource in resources)
     # Check execution resources from every client, including nested scripts in hosted containers.
@@ -1056,6 +1068,7 @@ def main() -> int:
     for script in (
         "https://raw.githubusercontent.com/ddgksf2013/Scripts/819a88e0efbfeb5dfdb15e93c6d007a5e790a15f/amdc.js",
         "https://raw.githubusercontent.com/ddgksf2013/Scripts/5bfa7fad4d262740131334169c222ca9ac2d353a/douban.js",
+        "https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js",
     ):
         assert loon_sources.get(script, "").startswith("loon/plugins/"), script
     assert any(url.startswith("https://kelee.one/") for url in loon_sources)
@@ -1071,7 +1084,7 @@ def main() -> int:
     # The generated Surge rewrite modules are treated like hosted plugins: only their script-path URLs.
     rewrite_scripts = {
         url for path in check.SURGE_REWRITE_MODULES for line in path.read_text(encoding="utf-8").splitlines()
-        if not line.lstrip().startswith("#") for url in check.SCRIPT_PATH_RE.findall(line)
+        if not line.lstrip().startswith("#") for url in check.iter_resource_urls(check.SCRIPT_PATH_RE, line)
     }
     rewrite_urls = {r.url for r in resources if r.source.startswith("surge/modules/rewrite/")}
     assert len(check.SURGE_REWRITE_MODULES) == len(build_surge_modules.SOURCES), check.SURGE_REWRITE_MODULES
@@ -1144,6 +1157,47 @@ def main() -> int:
     assert check.validate_body(surge_rule, "text/plain", good, "full") is None
     assert len(check.surge_reject_urls()) == 2
     assert any(r.kind == "surge-rule" and r.url.endswith("/surge/rules/reject_allow.list") for r in resources)
+
+    # Hosted Loon plugins using Loon 3.5.1+ modern [Script]/[Rewrite] resource syntax are also extracted.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_root = Path(tmp)
+        plug_dir = tmp_root / "loon" / "plugins"
+        plug_dir.mkdir(parents=True)
+        plug = plug_dir / "Modern.plugin"
+        plug.write_text(
+            '[Rewrite]\n'
+            'response if ${url} ~= /^https:\\/\\/api\\.example\\/a/ then response.json.jq_file("https://cdn.example/f.jq")\n'
+            'response if ${url} ~= /^https:\\/\\/api\\.example\\/b/ then response.body.mock_file("json", "https://cdn.example/m(1).json", 200)\n'
+            'response if ${url} ~= /^https:\\/\\/api\\.example\\/c/ then redirect("https://redirect.example/?data-path=https://ignored.example/d&script-path=https://ignored.example/s")\n'
+            '[Script]\n'
+            'response if ${url} ~= /^https:\\/\\/api\\.example\\/d/ then script("https://cdn.example/s\'1.js") with requires_body=true, tag="s"\n'
+            'response if ${url} ~= /^https:\\/\\/api\\.example\\/e/ then script(\'https://cdn.example/s"2.js\')\n'
+            'response if ${url} ~= /^https:\\/\\/api\\.example\\/f/ then script(`https://cdn.example/s3(a)`)\n'
+            'response if ${url} ~= /^https:\\/\\/api\\.example\\/bad/ then script("https://cdn.example/mismatch.js\')\n'
+            'response if ${url} ~= /^https:\\/\\/api\\.example\\/long/ then response.body.mock_file(' + (' ' * 20000) + ')\n',
+            encoding="utf-8",
+        )
+        with patch.object(check, "ROOT", tmp_root), \
+             patch.object(check, "QX_FILES", ()), \
+             patch.object(check, "QX_REWRITE_FILES", ()), \
+             patch.object(check, "SURGE_FILES", ()), \
+             patch.object(check, "SURGE_REWRITE_MODULES", ()), \
+             patch.object(check, "LOON_FILES", (plug,)), \
+             patch.object(check, "CLASH_CONFIG", tmp_root / "clash.yaml"), \
+             patch.object(check, "DEPLOY_SCRIPT", tmp_root / "deploy.sh"):
+            (tmp_root / "clash.yaml").write_text("rule-providers: {}\n", encoding="utf-8")
+            (tmp_root / "deploy.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+            started = check.time.monotonic()
+            modern = check.extract_resources()
+            elapsed = check.time.monotonic() - started
+        assert elapsed < 1.0, f"unexpected backtracking delay: {elapsed:.3f}s"
+        assert [(r.url, r.kind) for r in modern] == [
+            ("https://cdn.example/f.jq", "loon-resource"),
+            ("https://cdn.example/m(1).json", "loon-resource"),
+            ("https://cdn.example/s3(a)", "loon-resource"),
+            ("https://cdn.example/s\"2.js", "script"),
+            ("https://cdn.example/s'1.js", "script"),
+        ], modern
 
     test_empty_range_falls_back_to_plain_get()
     test_surge_reject_overlap_warns_but_bad_input_fails()
