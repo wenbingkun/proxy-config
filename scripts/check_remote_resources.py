@@ -57,23 +57,64 @@ MUTABLE_CONTAINER_FIELDS = {
 }
 
 URL_RE = re.compile(r"https?://[^\s,\"']+")
-# In a hosted Loon plugin only the scripts it loads are resources; other URLs are redirect targets.
-SCRIPT_PATH_RE = re.compile(r"script-path=(https?://[^\s,\"']+)")
+
+
+def _kv_url_re(key: str) -> re.Pattern[str]:
+    """Match a key=URL directive preceded by start-of-line, whitespace or comma (not URL query params)."""
+    return re.compile(
+        rf'(?:^|[\s,]){key}\s*=\s*(?:"(?P<dq>https?://[^"\s]+)"|\'(?P<sq>https?://[^\'\s]+)\'|`(?P<bq>https?://[^`\s]+)`|(?P<raw>https?://[^\s,"\']+))',
+        re.I,
+    )
+
+
+def _call_url_re(prefix: str) -> re.Pattern[str]:
+    """Match a quoted URL argument with paired quotes (double, single or backtick)."""
+    return re.compile(
+        prefix + r'(?:"(?P<dq>https?://[^"\s]+)"|\'(?P<sq>https?://[^\'\s]+)\'|`(?P<bq>https?://[^`\s]+)`)',
+        re.I,
+    )
+
+
+def extract_matched_url(match: re.Match[str], default_group: int = 1) -> str:
+    """Return an explicitly quoted URL verbatim; strip trailing delimiters only on unquoted URLs."""
+    groups = match.groupdict()
+    for key in ("dq", "sq", "bq"):
+        val = groups.get(key)
+        if val is not None:
+            return val
+    raw = groups.get("raw")
+    if raw is not None:
+        return raw.rstrip(")]}")
+    return match.group(default_group).rstrip(")]}")
+
+
+def iter_resource_urls(pattern: re.Pattern[str], line: str, default_group: int = 1) -> list[str]:
+    return [extract_matched_url(match, default_group) for match in pattern.finditer(line)]
+
+
+# In a hosted Loon plugin only the scripts/data files it loads are resources; other URLs are redirect targets.
+SCRIPT_PATH_RE = _kv_url_re("script-path")
+# First arg of response.body.mock_file(dataType, filePath[, ...]): disjoint from \s* to avoid backtracking.
+_MOCK_FILE_FIRST_ARG = r'(?:"[^"\n]+"|\'[^\'\n]+\'|`[^`\n]+`|[^\s,"\'`()\n]+)'
+# Loon 3.5.1+ modern [Script]/[Rewrite] and legacy file-loading directives (beyond script-path=).
+LOON_SYNTAX_RESOURCE_PATTERNS = (
+    ("script", _call_url_re(r"\bscript\(\s*")),
+    ("jq_file", _call_url_re(r"\bjq_file\(\s*")),
+    ("mock_file", _call_url_re(rf"\bmock_file\(\s*{_MOCK_FILE_FIRST_ARG}\s*,\s*")),
+    ("jq-path", _kv_url_re("jq-path")),
+    ("data-path", _kv_url_re("data-path")),
+)
+LOON_PLUGIN_RESOURCE_PATTERNS = (SCRIPT_PATH_RE,) + tuple(
+    pattern for _, pattern in LOON_SYNTAX_RESOURCE_PATTERNS
+)
 # Kept verbatim with check_upstreams.QX_SCRIPT_RE (copied locally to avoid circular import).
 QX_REWRITE_RESOURCE_RE = re.compile(
     r'\burl(?:-and-header)?\s+(?:script-\S+|echo-response\s+\S+\s+echo-response)\s+(https?://[^\s,"\']+)',
     re.I,
 )
 HOSTNAME_LINE_RE = re.compile(r"^hostname\s*=\s*(.+)$", re.I)
-CONTAINER_SCRIPT_PATTERNS = (
-    re.compile(r'script-path\s*=\s*["\']?(https?://[^\s,"\']+)', re.I),
-    re.compile(r'\bscript\(\s*["\'](https?://[^"\'\s]+)["\']', re.I),
-    re.compile(r'\bjq_file\(\s*["\'](https?://[^"\'\s]+)["\']', re.I),
-    re.compile(r'\bjq-path\s*=\s*["\']?(https?://[^\s,"\']+)', re.I),
-    re.compile(r'\bdata-path\s*=\s*["\']?(https?://[^\s,"\']+)', re.I),
-    QX_REWRITE_RESOURCE_RE,
-)
-PLAIN_URL_RE = re.compile(r'https?://[^\s,"\')\]}>]+', re.I)
+CONTAINER_SCRIPT_PATTERNS = LOON_PLUGIN_RESOURCE_PATTERNS + (QX_REWRITE_RESOURCE_RE,)
+PLAIN_URL_RE = re.compile(r'https?://[^\s,"\'`)\]}>]+', re.I)
 QX_RULE_LINE_RE = re.compile(
     r"^(?:host|host-suffix|host-keyword|host-wildcard|host-regex|ip-cidr|ip6-cidr|ip-asn|geoip|user-agent)\s*,",
     re.I,
@@ -115,6 +156,7 @@ OPERATIONAL_HOSTS = {
     "8.8.8.8",
     "119.29.29.29",
     "223.5.5.5",
+    "connectivitycheck.platform.hicloud.com",
     "dns.google",
     "doh.pub",
     "ip-api.com",
@@ -317,24 +359,26 @@ def extract_resources() -> list[Resource]:
             if not stripped or stripped.startswith(("#", ";")):
                 continue
             if path in QX_REWRITE_FILES:
-                pattern, group = QX_REWRITE_RESOURCE_RE, 1
-            elif path.parent == ROOT / "loon" / "plugins" or path in SURGE_REWRITE_MODULES:
-                pattern, group = SCRIPT_PATH_RE, 1
+                patterns = ((QX_REWRITE_RESOURCE_RE, 1),)
+            elif path.parent == ROOT / "loon" / "plugins":
+                patterns = tuple((pattern, 1) for pattern in LOON_PLUGIN_RESOURCE_PATTERNS)
+            elif path in SURGE_REWRITE_MODULES:
+                patterns = ((SCRIPT_PATH_RE, 1),)
             else:
-                pattern, group = URL_RE, 0
-            for match in pattern.finditer(line):
-                url = match.group(group).rstrip(")]}")
-                if is_skipped_url(url):
-                    continue
-                source = f"{path.relative_to(ROOT)}:{lineno}"
-                resources.setdefault(
-                    (url, client_of(source)),
-                    Resource(
-                        url=url,
-                        kind=resource_kind(path, line, url),
-                        source=source,
-                    ),
-                )
+                patterns = ((URL_RE, 0),)
+            for pattern, group in patterns:
+                for url in iter_resource_urls(pattern, line, group):
+                    if is_skipped_url(url):
+                        continue
+                    source = f"{path.relative_to(ROOT)}:{lineno}"
+                    resources.setdefault(
+                        (url, client_of(source)),
+                        Resource(
+                            url=url,
+                            kind=resource_kind(path, line, url),
+                            source=source,
+                        ),
+                    )
 
     deploy_text = DEPLOY_SCRIPT.read_text(encoding="utf-8")
     for match in SHELL_TEMPLATE_RE.finditer(deploy_text):
@@ -933,11 +977,13 @@ def parse_mutable_container(body: bytes, client: str) -> dict[str, object]:
                 if cleaned and cleaned not in {"%append%", "%insert%"}:
                     hostnames.add(cleaned)
 
+        masked = stripped
         for pattern in CONTAINER_SCRIPT_PATTERNS:
-            for match in pattern.finditer(stripped):
-                scripts.add(match.group(1).rstrip(")]}"))
+            for url in iter_resource_urls(pattern, stripped):
+                scripts.add(url)
+            masked = pattern.sub(" ", masked)
 
-        for match in PLAIN_URL_RE.finditer(stripped):
+        for match in PLAIN_URL_RE.finditer(masked):
             plain_urls.add(match.group(0).rstrip(")]}"))
 
         if client == "loon" and section == "rule":

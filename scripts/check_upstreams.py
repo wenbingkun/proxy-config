@@ -17,11 +17,18 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
-from check_remote_resources import ROOT, SHELL_TEMPLATE_RE, source_policy_error
+from check_remote_resources import (
+    LOON_SYNTAX_RESOURCE_PATTERNS,
+    ROOT,
+    SCRIPT_PATH_RE,
+    SHELL_TEMPLATE_RE,
+    iter_resource_urls,
+    source_policy_error,
+)
 
 URL = r'https?://[^\s,"\']+'
 URL_RE = re.compile(URL, re.I)
-SCRIPT_RE = re.compile(r'script-path\s*=\s*(' + URL + r')', re.I)
+SCRIPT_RE = SCRIPT_PATH_RE
 ICON_RE = re.compile(r'(?:img-url|profile_img_url|#!icon)\s*=\s*(' + URL + r')')
 # QX loads a remote body for `url` and `url-and-header` scripts and for echo-response with a URL.
 QX_SCRIPT_RE = re.compile(
@@ -59,8 +66,8 @@ def scan_text(text: str, source: str, client: str) -> list[Reference]:
                 refs.append(Reference(match[0], client, 'managed-config', where, 'executable', True))
         if not line or line.startswith(('#', ';')):
             continue
-        for match in SCRIPT_RE.finditer(line):
-            refs.append(Reference(match[1], client, 'script-path', where, 'executable'))
+        for url in iter_resource_urls(SCRIPT_RE, line):
+            refs.append(Reference(url, client, 'script-path', where, 'executable'))
         if client == 'qx':
             for match in QX_SCRIPT_RE.finditer(line):
                 refs.append(Reference(match[1], client, 'script', where, 'executable'))
@@ -90,9 +97,13 @@ def scan_text(text: str, source: str, client: str) -> list[Reference]:
                 if key not in ('server_check_url', 'network_check_url', 'profile_img_url'):
                     for url in URL_RE.findall(line):
                         refs.append(Reference(url, client, key, where, 'unknown'))
-        elif client == 'loon' and section in ('remote rule', 'plugin') and line.lower().startswith(('https://', 'http://')):
-            refs.append(Reference(line.split(',', 1)[0], client, section, where,
-                                  'rule' if section == 'remote rule' else 'executable', section == 'plugin'))
+        elif client == 'loon':
+            if section in ('remote rule', 'plugin') and line.lower().startswith(('https://', 'http://')):
+                refs.append(Reference(line.split(',', 1)[0], client, section, where,
+                                      'rule' if section == 'remote rule' else 'executable', section == 'plugin'))
+            for field, pattern in LOON_SYNTAX_RESOURCE_PATTERNS:
+                for url in iter_resource_urls(pattern, line):
+                    refs.append(Reference(url, client, field, where, 'executable'))
         if client == 'surge':
             for match in RULE_RE.finditer(line):
                 refs.append(Reference(match[2].rstrip(')'), client, match[1].lower(), where, 'rule'))

@@ -459,7 +459,12 @@ def check_fmz200_plugins(failures: list[str]) -> None:
         text = path.read_text(encoding="utf-8") if path.exists() else ""
         if f"# Source: https://raw.githubusercontent.com/fmz200/wool_scripts/{FMZ200_COMMIT}/Loon/plugin/split/" not in text:
             failures.append(f"{path.name}: must be a mirror of fmz200 at {FMZ200_COMMIT}")
-        if "script-path" in text:
+        active_lines = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith(("#", ";"))
+        ]
+        if any(re.search(r"(?:^|[\s,])script-path\s*=|\bscript\s*\(", line, re.I) for line in active_lines):
             failures.append(f"{path.name}: the reviewed fmz200 plugins must not run scripts")
 
 
