@@ -80,7 +80,7 @@ def main() -> int:
             failures.append(f"{name}: expected {want}, got {r['value']}")
     containers = [
         ("quantumultx/rewrite/AlibabaAmdc.conf", r"^(\S+) url script-response-body "),
-        ("loon/plugins/AlibabaAmdc.plugin", r"^http-response (\S+) script-path="),
+        ("loon/plugins/AlibabaAmdc.plugin", r"^response if \$\{url\} ~= /(.+)/i then script\("),
         ("surge/modules/rewrite/alibaba-amdc.sgmodule", r'pattern="([^"]+)", script-path='),
     ]
     patterns = []

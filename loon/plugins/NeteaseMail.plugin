@@ -1,6 +1,7 @@
 #!name=网易邮箱大师去广告
 #!desc=网易邮箱大师去广告
 #!icon=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ac/2d/4f/ac2d4ffc-f481-f3aa-cbff-65a7ebc9c04c/AppIconStore-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.png
+#!loon_version = 3.5.1(983)
 # 网易邮箱大师 (2026-10-06): rules written for this repo, replacing ddgksf2013's NeteaseMailAds. The
 # first two come from fmz200's QX split snippet NetEaseMail (fmz200/wool_scripts@5d5f63f; its Loon and
 # Surge files at that commit hold unrelated NetEase Music rules, so they are not used); the other three
@@ -9,14 +10,15 @@
 
 # 2026-10-24: one switch per app or feature (Loon plugin arguments). [Rewrite] lines were converted to Loon's new
 # syntax with the official rewrite converter (input: main f55a1d380df3c3ad1c4631be4a7b2bdad8d6a2a3) and gated by
-# "${switch} == true && "; [Script] lines stay classic with enable={switch}. This file is now the source of truth:
-# edit the new-syntax lines directly. A switch only stops this plugin; other plugins (e.g. blackmatrix7) may still
-# block the same request.
+# "${switch} == true && ".
+# 2026-12-29: migrated [Argument] switches to Loon 3.5.1(983)+ typed syntax (switch,true,type=boolean).
+# This file is now the source of truth: edit the new-syntax lines directly. A switch only stops this plugin;
+# other plugins (e.g. blackmatrix7) may still block the same request.
 
 [Argument]
-nm_ads = switch,true,false,tag=广告,desc=开屏与列表广告；blackmatrix7 去广告也拦截其中部分接口，关闭后可能仍无变化
-nm_task = switch,true,false,tag=任务推广,desc=任务中心推广
-nm_config = switch,true,false,tag=页面配置,desc=浮动图标、免费邮箱提醒与页面推广；用户信息与容量保留
+nm_ads = switch,true,type=boolean,tag=广告,desc=开屏与列表广告；blackmatrix7 去广告也拦截其中部分接口，关闭后可能仍无变化
+nm_task = switch,true,type=boolean,tag=任务推广,desc=任务中心推广
+nm_config = switch,true,type=boolean,tag=页面配置,desc=浮动图标、免费邮箱提醒与页面推广；用户信息与容量保留
 
 [Rewrite]
 request if ${nm_ads} == true && ${url} ~= /^https?:\/\/appconf\.mail\.163\.com\/mmad\//i then reject(200)

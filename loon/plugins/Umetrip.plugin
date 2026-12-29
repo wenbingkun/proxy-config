@@ -1,16 +1,18 @@
 #!name=航旅纵横去广告
 #!desc=仓库维护的可读 JSON / Protobuf 净化；保留正常业务字段
 #!icon=https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/f3/24/9f/f3249f91-f692-a1a4-ea79-df11a012566f/AppIcon-0-0-1x_U007emarketing-0-7-0-85-220.png/100x100bb.png
+#!loon_version = 3.5.1(983)
 # Native endpoint and image rules match quantumultx/rewrite/Umetrip.conf.
-# binary-body-mode is required to preserve Protobuf responses.
+# binary_body_mode=true is required to preserve Protobuf responses.
+# 2026-12-29: migrated [Rewrite] and [Script] to Loon 3.5.1(983)+ syntax.
 
 [Rewrite]
-^https?:\/\/(discardrp|startup)\.umetrip\.com\/gateway\/api\/umetrip\/native(?:\?.*)?$ - reject-200
-^https:\/\/oss\.umetrip\.com\/fs\/advert\/ - reject-img
+request if ${url} ~= /^https?:\/\/(discardrp|startup)\.umetrip\.com\/gateway\/api\/umetrip\/native(?:\?.*)?$/i then reject(200)
+request if ${url} ~= /^https:\/\/oss\.umetrip\.com\/fs\/advert\//i then reject_img(200)
 
 [Script]
 # > 开屏/动作弹窗/AdvertisementApi、首页运营位、瀑布流、会员营销与行程扩容推广
-http-response ^https:\/\/(?:sns|appmsg|home|umehome|opactivity|activity|umerp|flightstatus|umeflightstatus|startup|umestartup|user|umeuser|event)\.umetrip\.com\/gateway\/api\/umetrip\/native(?:\?.*)?$ script-path=https://raw.githubusercontent.com/wenbingkun/proxy-config/cf80e249924723800a4efd98bfc42dfbf724547b/quantumultx/scripts/umetrip-safe.js, requires-body=true, binary-body-mode=true, timeout=60, tag=umetrip
+response if ${url} ~= /^https:\/\/(?:sns|appmsg|home|umehome|opactivity|activity|umerp|flightstatus|umeflightstatus|startup|umestartup|user|umeuser|event)\.umetrip\.com\/gateway\/api\/umetrip\/native(?:\?.*)?$/i then script("https://raw.githubusercontent.com/wenbingkun/proxy-config/cf80e249924723800a4efd98bfc42dfbf724547b/quantumultx/scripts/umetrip-safe.js") with requires_body=true, binary_body_mode=true, timeout=60, tag="umetrip"
 
 [MITM]
 hostname = discardrp.umetrip.com, sns.umetrip.com, appmsg.umetrip.com, home.umetrip.com, umehome.umetrip.com, opactivity.umetrip.com, activity.umetrip.com, umerp.umetrip.com, flightstatus.umetrip.com, umeflightstatus.umetrip.com, startup.umetrip.com, umestartup.umetrip.com, user.umetrip.com, umeuser.umetrip.com, event.umetrip.com, oss.umetrip.com

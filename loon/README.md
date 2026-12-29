@@ -74,9 +74,10 @@ Loon 是 iPhone、iPad 的主力客户端（2026-10-24 起为主力；QX 已于 
 - MitM 主机不能用开关控制：两个开关都关掉后，相关域名仍会解密，只是不再处理。
 - QX 没有插件参数，仍用分开的 `WeChatUnblock.conf` 与 fmz200 公众号 snippet；Surge 的 `wechat`、`wechat-mp` 模块不变。`fmz200-WeChatOfficialAccount.plugin` 继续生成发布，供回滚使用。
 
-闲鱼、大麦、网易邮箱、开屏补充的开关说明：
+活跃自托管插件的新版语法说明（2026-12-29）：
 
-- 这四个插件的 `[Rewrite]` 用 Loon 官方转换器改成新语法（`request|response if ${开关} == true && ${url} ~= /…/i then …`，需要 Loon 3.5.1 (978) 及以上），每行一个开关；`[Script]` 保持旧写法，加 `enable={开关}`。转换后插件文件就是维护真值，直接改新语法行，不再从旧写法重新生成。
+- 全部 11 份活跃仓库插件（`StartupSupplement`、`DaMai`、`NeteaseMail`、`XianYu`、`Xiaohongshu`、`WeChat`、`Weibo`、`AlibabaAmdc`、`QSearch`、`Umetrip`、`WeRead`）均已统一迁至 Loon 3.5.1 (983)+ 新版语法（`#!loon_version = 3.5.1(983)`、`[Argument]` `switch,true,type=boolean`、`[Rewrite]` `request|response if … then …`、`[Script]` `response if … then script("…") with …`）。插件文件即维护真值，后续直接编辑新语法行；`fmz200-*` 保持上游原样镜像（仅换小 PNG 图标及小宇宙功能保留收窄），历史兼容回滚插件保持冻结不动。
+- `Weibo.plugin` 原先 3 条普通 `REJECT` / `reject` 改写（`sdkapp.uve.weibo.com` 的 `get-lbs-cell-info.php|sdkconfig.php`、`logservice/service?`、`push/info?`）已按 Loon 3.5.1+ 新版语法转为 `reject(404)`（因新版 `[Rewrite]` 无无状态码断连动作，行为由直接断连变为返回 HTTP 404 空响应体）。
 - 开关只停用**本插件**的处理。blackmatrix7 去广告也会拦截其中一部分请求：开屏补充的阿里系广告服务、拼多多、得物全部重叠，滴滴部分重叠；大麦「开屏与弹窗」、网易邮箱「广告」部分重叠。这些开关的说明里已注明，关掉后页面可能没有变化，排查时要同时看 bm7。
 - MitM 主机不受开关控制，开关全关时相关域名仍会解密。QX、Surge 没有插件参数，仍全部生效。
 

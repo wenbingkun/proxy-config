@@ -217,7 +217,7 @@ def main() -> int:
     script_url = "https://raw.githubusercontent.com/wenbingkun/proxy-config/cf80e249924723800a4efd98bfc42dfbf724547b/quantumultx/scripts/umetrip-safe.js"
     for path, mode in (
         ("quantumultx/rewrite/Umetrip.conf", None),
-        ("loon/plugins/Umetrip.plugin", "binary-body-mode=true"),
+        ("loon/plugins/Umetrip.plugin", "binary_body_mode=true"),
         ("surge/modules/converted/Umetrip.sgmodule", "binary-body-mode=1"),
     ):
         text = (ROOT / path).read_text(encoding="utf-8")

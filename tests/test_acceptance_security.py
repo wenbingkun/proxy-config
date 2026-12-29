@@ -148,11 +148,21 @@ def check_full_cli_with_real_git():
                 'http-api = REPLACE_WITH_RANDOM_KEY@0.0.0.0:6171',
                 'https://service.invalid/search?key=$1',
                 'https://service.invalid/sub?auth=replace-me-one&secret=%s',
+                r'request if ${url} ~= /^https?:\/\/service\.invalid\/portal\.php\?a=treehole&auth[=]/i then reject_dict(200)',
             )) + '\n',
             encoding='utf-8',
         )
         code, output = audit()
         assert code == 0, output
+        # Plain URLs containing `~=/` alongside query credentials must still be rejected.
+        for bad_line, expected_key in (
+            ('https://service.invalid/search?filter~=/news&au' + 'th=/samplecredential', 'auth'),
+            ('https://service.invalid/search?q=~=/news&ke' + 'y=/abc', 'key'),
+            ('https://service.invalid/search?q=~=/news&sec' + 'ret=/i', 'secret'),
+        ):
+            extra_file.write_text(bad_line + '\n', encoding='utf-8')
+            code, output = audit()
+            assert code == 1 and f'possible real query credential: {expected_key}=<redacted>' in output, (bad_line, code, output)
         extra_file.unlink()
 
         # Force-tracked files matching .gitignore patterns (exact names and globs) must fail.

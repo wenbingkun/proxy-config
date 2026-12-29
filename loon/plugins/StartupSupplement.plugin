@@ -4,22 +4,24 @@
 #!name=开屏补充
 #!desc=已安装 App 裁剪开屏补充；保留神州、滴滴、一嗨已验证规则；不包含 amdc
 #!icon=https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/9d/81/f8/9d81f836-fcaf-f7fc-6150-04f2761764fe/AppIcon-0-0-1x_U007emarketing-0-10-0-85-220.png/100x100bb.png
+#!loon_version = 3.5.1(983)
 
 # 2026-10-24: one switch per app or feature (Loon plugin arguments). [Rewrite] lines were converted to Loon's new
 # syntax with the official rewrite converter (input: main f55a1d380df3c3ad1c4631be4a7b2bdad8d6a2a3) and gated by
-# "${switch} == true && "; [Script] lines stay classic with enable={switch}. This file is now the source of truth:
-# edit the new-syntax lines directly. A switch only stops this plugin; other plugins (e.g. blackmatrix7) may still
-# block the same request.
+# "${switch} == true && ".
+# 2026-12-29: migrated [Argument] switches to Loon 3.5.1(983)+ typed syntax (switch,true,type=boolean).
+# This file is now the source of truth: edit the new-syntax lines directly. A switch only stops this plugin;
+# other plugins (e.g. blackmatrix7) may still block the same request.
 
 [Argument]
-ss_zuche = switch,true,false,tag=神州租车,desc=营销开屏
-ss_1hai = switch,true,false,tag=一嗨租车,desc=4 张已核验的开屏素材
-ss_didi = switch,true,false,tag=滴滴出行,desc=广告图片目录与活动接口；blackmatrix7 去广告也拦截其中部分接口，关闭后可能仍无变化
-ss_alibaba_ads = switch,true,false,tag=阿里系广告服务,desc=多个阿里系 App 共用的 getadv；blackmatrix7 去广告也拦截此接口，关闭后可能仍无变化
-ss_1688 = switch,true,false,tag=1688,desc=首页开屏
-ss_taobao = switch,true,false,tag=淘宝,desc=首页开屏
-ss_pdd = switch,true,false,tag=拼多多,desc=开屏；blackmatrix7 去广告也拦截此接口，关闭后可能仍无变化
-ss_dewu = switch,true,false,tag=得物,desc=开屏广告；blackmatrix7 去广告也拦截此接口，关闭后可能仍无变化
+ss_zuche = switch,true,type=boolean,tag=神州租车,desc=营销开屏
+ss_1hai = switch,true,type=boolean,tag=一嗨租车,desc=4 张已核验的开屏素材
+ss_didi = switch,true,type=boolean,tag=滴滴出行,desc=广告图片目录与活动接口；blackmatrix7 去广告也拦截其中部分接口，关闭后可能仍无变化
+ss_alibaba_ads = switch,true,type=boolean,tag=阿里系广告服务,desc=多个阿里系 App 共用的 getadv；blackmatrix7 去广告也拦截此接口，关闭后可能仍无变化
+ss_1688 = switch,true,type=boolean,tag=1688,desc=首页开屏
+ss_taobao = switch,true,type=boolean,tag=淘宝,desc=首页开屏
+ss_pdd = switch,true,type=boolean,tag=拼多多,desc=开屏；blackmatrix7 去广告也拦截此接口，关闭后可能仍无变化
+ss_dewu = switch,true,type=boolean,tag=得物,desc=开屏广告；blackmatrix7 去广告也拦截此接口，关闭后可能仍无变化
 
 [Rewrite]
 request if ${ss_zuche} == true && ${url} ~= /^https:\/\/apiproxy\.zuche\.com\/resource\/cardes\/toufang\/marketing\/v1(?:\?|$)/i then reject_dict(200)
