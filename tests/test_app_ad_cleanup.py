@@ -68,10 +68,16 @@ for key in ['987dcb4241584cca926c2d34f5ff59db','499f25d69e14475a89e5436bd47f8293
 assert not ehi.search('https://externalimage.1hai.cn/512/normal.jpg')
 assert didi.search('https://img-ys011.didistatic.com/static/ad_oss/ad.jpg')
 assert not didi.search('https://img-ys011.didistatic.com/static/normal/a.jpg')
+LOON_UNSWITCHED_JQ=re.compile(r'response if \$\{url\} ~= /(.+)/i then (response\.json\.jq\(.+\))')
 exprs=[]
 for path in ['quantumultx/rewrite/fmz200-Weibo.snippet','loon/plugins/Weibo.plugin','surge/modules/converted/Weibo.sgmodule']:
  line=next(l for l in (h/path).read_text().splitlines() if 'trends' in l and 'del(.data.banner' in l)
- exprs.append(line.split("'",2)[1])
+ if path.endswith('.plugin'):
+  m=LOON_UNSWITCHED_JQ.fullmatch(line)
+  assert m, line
+  exprs.append(loon_jq(m.group(2)))
+ else:
+  exprs.append(line.split("'",2)[1])
 assert len(set(exprs))==1
 for obj in [{'data':{'banner':[1],'native_content':[1],'order':['hot','native_content','topics'],'hot':[2]}}, {'data':{'order':None,'hot':[2]}}, {'data':{'hot':[2]}}]:
  out=json.loads(subprocess.run(['jq','-c',exprs[0]],input=json.dumps(obj),text=True,capture_output=True,check=True).stdout)

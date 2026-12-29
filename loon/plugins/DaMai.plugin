@@ -4,6 +4,7 @@
 #!name=大麦去广告
 #!desc=大麦去广告
 #!icon=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c5/23/4c/c5234cd0-5980-c184-e14a-41ca193e83f0/AppIcon-0-0-1x_U007emarketing-0-6-0-85-220.png/100x100bb.png
+#!loon_version = 3.5.1(983)
 # 大麦 (2026-10-06): rules written for this repo, replacing ddgksf2013's DaMaiAds. The splash rule comes
 # from fmz200's split Damai (fmz200/wool_scripts@5d5f63f); its amdc reject is left out because the
 # standalone 阿里系 amdc item handles the dispatch. Popup, floating window and preload ads are kept on
@@ -11,14 +12,15 @@
 
 # 2026-10-24: one switch per app or feature (Loon plugin arguments). [Rewrite] lines were converted to Loon's new
 # syntax with the official rewrite converter (input: main f55a1d380df3c3ad1c4631be4a7b2bdad8d6a2a3) and gated by
-# "${switch} == true && "; [Script] lines stay classic with enable={switch}. This file is now the source of truth:
-# edit the new-syntax lines directly. A switch only stops this plugin; other plugins (e.g. blackmatrix7) may still
-# block the same request.
+# "${switch} == true && ".
+# 2026-12-29: migrated [Argument] switches to Loon 3.5.1(983)+ typed syntax (switch,true,type=boolean).
+# This file is now the source of truth: edit the new-syntax lines directly. A switch only stops this plugin;
+# other plugins (e.g. blackmatrix7) may still block the same request.
 
 [Argument]
-dm_splash = switch,true,false,tag=开屏与弹窗,desc=开屏与弹窗广告；blackmatrix7 去广告也拦截其中部分接口，关闭后可能仍无变化
-dm_home = switch,true,false,tag=首页,desc=浮窗、预加载广告、首页推广与抽奖动画；搜索提示保留
-dm_my = switch,true,false,tag=我的页,desc=我的页推广
+dm_splash = switch,true,type=boolean,tag=开屏与弹窗,desc=开屏与弹窗广告；blackmatrix7 去广告也拦截其中部分接口，关闭后可能仍无变化
+dm_home = switch,true,type=boolean,tag=首页,desc=浮窗、预加载广告、首页推广与抽奖动画；搜索提示保留
+dm_my = switch,true,type=boolean,tag=我的页,desc=我的页推广
 
 [Rewrite]
 request if ${dm_splash} == true && ${url} ~= /^https?:\/\/acs\.m\.taobao\.com\/gw\/mtop\.damai\.wireless\.home\.welcome/i then reject(200)

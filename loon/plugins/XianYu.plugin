@@ -5,6 +5,7 @@
 #!icon=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a7/7d/97/a77d970b-9da7-9154-56ab-46f114ea7736/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.png
 #!raw-url=https://raw.githubusercontent.com/fmz200/wool_scripts/5d5f63fcf98bc69d5f8f1b1bae6f86a01ee4bb97/Loon/plugin/split/partX/XianYu.lpx
 #!tg-channel=https://t.me/inaisi
+#!loon_version = 3.5.1(983)
 #!date=
 # Frozen copy of fmz200's Loon split plugin for Xianyu; do not edit by hand.
 # Source: https://raw.githubusercontent.com/fmz200/wool_scripts/5d5f63fcf98bc69d5f8f1b1bae6f86a01ee4bb97/Loon/plugin/split/partX/XianYu.lpx
@@ -17,19 +18,19 @@
 #   - the amdc dispatch reject (the standalone 阿里系 amdc item handles it for every client)
 #   - added idle.ad.expose (splash ads)
 #   - 2026-10-24: one switch per feature group; [Rewrite] lines converted to Loon's new syntax with the official
-#     rewrite converter (input: main f55a1d380df3c3ad1c4631be4a7b2bdad8d6a2a3) and gated by "${switch} == true && ";
-#     [Script] lines stay classic with enable={switch}. A switch only stops this plugin.
-# To refresh, fetch the source at a new commit, redo these changes (convert [Rewrite] with the official Loon
-# rewrite converter, then re-apply the switch conditions) and send it through a PR.
+#     rewrite converter (input: main f55a1d380df3c3ad1c4631be4a7b2bdad8d6a2a3) and gated by "${switch} == true && ".
+#   - 2026-12-29: migrated [Argument] (switch,true,type=boolean) and [Script] (enable=${switch}) to Loon 3.5.1(983)+
+#     syntax. A switch only stops this plugin.
+# To refresh, fetch the source at a new commit, redo these changes in Loon 3.5.1(983)+ syntax and send it through a PR.
 #############################################
 
 [Argument]
-xy_splash = switch,true,false,tag=开屏与广告曝光,desc=开屏广告与广告曝光上报
-xy_home = switch,true,false,tag=首页,desc=闲鱼币入口、发布球、首页信息流广告、顶部频道菜单、常访问的圈子
-xy_search = switch,true,false,tag=搜索,desc=搜索栏填充词、多余推荐列表、搜索结果信息流广告
-xy_item = switch,true,false,tag=商品详情,desc=详情页底部推荐、周边推荐、「这些宝贝超好卖」
-xy_social = switch,true,false,tag=我的、消息与关注,desc=我的页底部推荐、消息页与关注页的推荐和圈子横幅、个人主页
-xy_local = switch,true,false,tag=同城,desc=定位地区信息流广告与同城页横幅
+xy_splash = switch,true,type=boolean,tag=开屏与广告曝光,desc=开屏广告与广告曝光上报
+xy_home = switch,true,type=boolean,tag=首页,desc=闲鱼币入口、发布球、首页信息流广告、顶部频道菜单、常访问的圈子
+xy_search = switch,true,type=boolean,tag=搜索,desc=搜索栏填充词、多余推荐列表、搜索结果信息流广告
+xy_item = switch,true,type=boolean,tag=商品详情,desc=详情页底部推荐、周边推荐、「这些宝贝超好卖」
+xy_social = switch,true,type=boolean,tag=我的、消息与关注,desc=我的页底部推荐、消息页与关注页的推荐和圈子横幅、个人主页
+xy_local = switch,true,type=boolean,tag=同城,desc=定位地区信息流广告与同城页横幅
 
 [Rule]
 DOMAIN-KEYWORD,iyes.youku.com,REJECT
@@ -72,19 +73,19 @@ response if ${xy_social} == true && ${url} ~= /^https:\/\/acs\.m\.goofish\.com\/
 
 [Script]
 # 商品信息流广告
-http-response ^https:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.nextfresh\/ script-path = https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js, requires-body = true, tag = 商品信息流广告, enable={xy_home}
+response if ${url} ~= /^https:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.nextfresh\//i then script("https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js") with requires_body=true, tag="商品信息流广告", enable=${xy_home}
 # 定位地区页面的信息流广告
-http-response ^https:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.local\.home\/ script-path = https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js, requires-body = true, tag = 定位地区页面的信息流广告, enable={xy_local}
+response if ${url} ~= /^https:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.local\.home\//i then script("https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js") with requires_body=true, tag="定位地区页面的信息流广告", enable=${xy_local}
 # 个人主页
-http-response ^https:\/\/acs\.m\.goofish\.com\/gw\/mtop\.idle\.user\.page\.my\.adapter\/ script-path = https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js, requires-body = true, tag = 个人主页, enable={xy_social}
+response if ${url} ~= /^https:\/\/acs\.m\.goofish\.com\/gw\/mtop\.idle\.user\.page\.my\.adapter\//i then script("https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js") with requires_body=true, tag="个人主页", enable=${xy_social}
 # 首页顶部频道菜单
-http-response ^https:\/\/acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.circle\.list\/1\.0 script-path = https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js, requires-body = true, tag = 首页顶部频道菜单, enable={xy_home}
+response if ${url} ~= /^https:\/\/acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.circle\.list\/1\.0/i then script("https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js") with requires_body=true, tag="首页顶部频道菜单", enable=${xy_home}
 # 商品详情页周边推荐
-http-response ^https:\/\/acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.local\.nearby\.itemdetail\.enter\/1\.0 script-path = https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js, requires-body = true, tag = 商品详情页周边推荐, enable={xy_item}
+response if ${url} ~= /^https:\/\/acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.local\.nearby\.itemdetail\.enter\/1\.0/i then script("https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js") with requires_body=true, tag="商品详情页周边推荐", enable=${xy_item}
 # 搜索结果信息流广告
-http-response ^https:\/\/g-acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlemtopsearch\.search\/ script-path = https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js, requires-body = true, tag = 搜索结果信息流广告, enable={xy_search}
+response if ${url} ~= /^https:\/\/g-acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlemtopsearch\.search\//i then script("https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js") with requires_body=true, tag="搜索结果信息流广告", enable=${xy_search}
 # 同城页横幅广告
-http-response ^https:\/\/acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.local\.flow\.plat\.section script-path = https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js, requires-body = true, tag = 同城页横幅广告, enable={xy_local}
+response if ${url} ~= /^https:\/\/acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.local\.flow\.plat\.section/i then script("https://raw.githubusercontent.com/ishowshu/qx/d38e2289f4f388dfc55aaa8f19c8d002d828f62a/script/goofish.js") with requires_body=true, tag="同城页横幅广告", enable=${xy_local}
 
 
 [MITM]

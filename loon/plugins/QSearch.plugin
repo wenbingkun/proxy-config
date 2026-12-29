@@ -1,24 +1,26 @@
 #!name=Safari超级搜索
 #!desc=Safari 默认搜索设为 DuckDuckGo，输入“前缀 空格 关键词”跳转
 #!icon=https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/40/fa/0b/40fa0b23-e17b-977e-740f-2b5fa9962d2c/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-85-220.png/100x100bb.png
+#!loon_version = 3.5.1(983)
 # Safari 超级搜索, trimmed (2026-10-06): written for this repo to replace ddgksf2013's Q-Search with the
 # prefixes the user keeps. Set Safari's search engine to DuckDuckGo and type "<prefix> <keywords>":
 # yd, trc, tre, gh, yt, bli, wk, zh, db, bd; or just cn / us / hk to switch the App Store region.
+# 2026-12-29: migrated [Rewrite] to Loon 3.5.1(983)+ syntax (explicit "as item" capture + redirect(302, ...)).
 
 [Rewrite]
-^https:\/\/duckduckgo\.com\/\?q=yd\+([^&]+).+ https://dict.youdao.com/search?q=$1 302
-^https:\/\/duckduckgo\.com\/\?q=trc\+([^&]+).+ https://translate.google.com/#view=home&op=translate&sl=auto&tl=zh-CN&text=$1 302
-^https:\/\/duckduckgo\.com\/\?q=tre\+([^&]+).+ https://translate.google.com/#view=home&op=translate&sl=auto&tl=en&text=$1 302
-^https:\/\/duckduckgo\.com\/\?q=gh\+([^&]+).+ https://github.com/search?q=$1 302
-^https:\/\/duckduckgo\.com\/\?q=yt\+([^&]+).+ https://www.youtube.com/results?search_query=$1 302
-^https:\/\/duckduckgo\.com\/\?q=bli\+([^&]+).+ https://m.bilibili.com/search?keyword=$1 302
-^https:\/\/duckduckgo\.com\/\?q=wk\+([^&]+).+ https://zh.wikipedia.org/wiki/$1 302
-^https:\/\/duckduckgo\.com\/\?q=zh\+([^&]+).+ https://www.zhihu.com/search?q=$1 302
-^https:\/\/duckduckgo\.com\/\?q=db\+([^&]+).+ https://m.douban.com/search?query=$1 302
-^https:\/\/duckduckgo\.com\/\?q=bd\+([^&]+).+ https://www.baidu.com/s?wd=$1 302
-^https:\/\/duckduckgo\.com\/\?q=cn&.+ https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143465&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=cn&urlDesc= 302
-^https:\/\/duckduckgo\.com\/\?q=us&.+ https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143441&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=us&urlDesc= 302
-^https:\/\/duckduckgo\.com\/\?q=hk&.+ https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143463&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=hk&urlDesc= 302
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=yd\+([^&]+).+/i as item then redirect(302, "https://dict.youdao.com/search?q=${item.1}")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=trc\+([^&]+).+/i as item then redirect(302, "https://translate.google.com/#view=home&op=translate&sl=auto&tl=zh-CN&text=${item.1}")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=tre\+([^&]+).+/i as item then redirect(302, "https://translate.google.com/#view=home&op=translate&sl=auto&tl=en&text=${item.1}")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=gh\+([^&]+).+/i as item then redirect(302, "https://github.com/search?q=${item.1}")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=yt\+([^&]+).+/i as item then redirect(302, "https://www.youtube.com/results?search_query=${item.1}")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=bli\+([^&]+).+/i as item then redirect(302, "https://m.bilibili.com/search?keyword=${item.1}")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=wk\+([^&]+).+/i as item then redirect(302, "https://zh.wikipedia.org/wiki/${item.1}")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=zh\+([^&]+).+/i as item then redirect(302, "https://www.zhihu.com/search?q=${item.1}")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=db\+([^&]+).+/i as item then redirect(302, "https://m.douban.com/search?query=${item.1}")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=bd\+([^&]+).+/i as item then redirect(302, "https://www.baidu.com/s?wd=${item.1}")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=cn&.+/i then redirect(302, "https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143465&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=cn&urlDesc=")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=us&.+/i then redirect(302, "https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143441&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=us&urlDesc=")
+request if ${url} ~= /^https:\/\/duckduckgo\.com\/\?q=hk&.+/i then redirect(302, "https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143463&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=hk&urlDesc=")
 
 [MITM]
 hostname = duckduckgo.com

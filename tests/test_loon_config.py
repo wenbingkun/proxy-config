@@ -408,6 +408,34 @@ BM7_ADVERTISING = "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@mast
 STARTUP_SUPPLEMENT = "https://raw.githubusercontent.com/wenbingkun/proxy-config/main/loon/plugins/StartupSupplement.plugin"
 
 
+MODERN_SWITCH_PREFIX = "switch,true,type=boolean,"
+MODERN_SCRIPT = re.compile(r'response if \$\{url\} ~= /(.+)/i then script\("([^"]+)"\) with (.+)')
+MODERN_REWRITE = re.compile(r'(request|response) if \$\{url\} ~= /(.+)/i(?: as (\w+))? then (.+)')
+
+
+def parse_script_with(clause: str) -> dict[str, str]:
+    opts: dict[str, str] = {}
+    for part in clause.split(","):
+        key, sep, value = part.strip().partition("=")
+        k, v = key.strip(), value.strip()
+        if not sep or not k or not v:
+            raise ValueError(f"malformed script with-option: {part!r}")
+        if k in opts:
+            raise ValueError(f"duplicate script with-option: {k!r}")
+        opts[k] = v
+    return opts
+
+
+def parse_modern_script(line: str) -> tuple[str, str, dict[str, str]] | None:
+    m = MODERN_SCRIPT.fullmatch(line)
+    if not m:
+        return None
+    try:
+        return m.group(1), m.group(2), parse_script_with(m.group(3))
+    except ValueError:
+        return None
+
+
 def check_fmz200_plugins(failures: list[str]) -> None:
     plugin = sections(LOON_CONFIG.read_text(encoding="utf-8")).get("Plugin", [])
     if any("fmz200/wool_scripts" in l for l in plugin):
@@ -428,9 +456,19 @@ def check_fmz200_plugins(failures: list[str]) -> None:
     amdc = [l for l in plugin if l.split(",")[0].strip() == XHS_PLUGIN.replace("Xiaohongshu.plugin", "AlibabaAmdc.plugin")]
     if len(amdc) != 1 or "enabled=false" not in amdc[0].replace(" ", ""):
         failures.append("loon: AlibabaAmdc.plugin must be listed once and stay off until checked on the device")
-    amdc_text = (ROOT / "loon" / "plugins" / "AlibabaAmdc.plugin").read_text(encoding="utf-8")
-    if set(re.findall(r"script-path=([^,\s]+)", amdc_text)) != {"https://raw.githubusercontent.com/wenbingkun/proxy-config/main/quantumultx/scripts/amdc.js"}:
-        failures.append("AlibabaAmdc.plugin: must load only the repo's amdc.js")
+    amdc_body = sections((ROOT / "loon" / "plugins" / "AlibabaAmdc.plugin").read_text(encoding="utf-8"))
+    amdc_scripts = amdc_body.get("Script", [])
+    if len(amdc_scripts) != 1 or any(amdc_body.get(s) for s in ("Rewrite", "MITM", "Rule", "Argument")):
+        failures.append(f"AlibabaAmdc.plugin: must have only one [Script] line and no [MITM]/[Rewrite], got {amdc_body}")
+    else:
+        parsed_amdc = parse_modern_script(amdc_scripts[0])
+        if (
+            not parsed_amdc
+            or parsed_amdc[1] != "https://raw.githubusercontent.com/wenbingkun/proxy-config/main/quantumultx/scripts/amdc.js"
+            or not parsed_amdc[0].startswith(r"^http:\/\/")
+            or parsed_amdc[2] != {"requires_body": "true", "timeout": "10", "tag": '"阿里系amdc"'}
+        ):
+            failures.append(f"AlibabaAmdc.plugin: unexpected modern script line: {amdc_scripts[0]}")
     for l in plugin:
         url = l.split(",", 1)[0].strip()
         problem = check_remote_resources.source_policy_error(url)
@@ -439,21 +477,39 @@ def check_fmz200_plugins(failures: list[str]) -> None:
     if any("RedPaper" in l for l in plugin):
         failures.append("loon: Kelee's RedPaper was replaced by loon/plugins/Xiaohongshu.plugin")
     xhs_text = (ROOT / "loon" / "plugins" / "Xiaohongshu.plugin").read_text(encoding="utf-8")
-    scripts = set(re.findall(r"script-path=([^,\s]+)", "\n".join(l for l in xhs_text.splitlines() if not l.startswith("#"))))
-    if scripts != {XHS_SCRIPT}:
-        failures.append(f"Xiaohongshu.plugin: scripts must be exactly [{XHS_SCRIPT}], got {sorted(scripts)}")
     xhs_body = sections(xhs_text)
     xhs_args = {l.split("=", 1)[0].strip(): l.split("=", 1)[1].replace(" ", "") for l in xhs_body.get("Argument", [])}
-    if set(xhs_args) != set(XHS_SWITCHES.values()) or any(not v.startswith("switch,true,false,") for v in xhs_args.values()):
-        failures.append(f"Xiaohongshu.plugin: switches must be {sorted(set(XHS_SWITCHES.values()))}, default true, got {xhs_args}")
+    if set(xhs_args) != set(XHS_SWITCHES.values()) or any(not v.startswith(MODERN_SWITCH_PREFIX) for v in xhs_args.values()):
+        failures.append(f"Xiaohongshu.plugin: switches must be {sorted(set(XHS_SWITCHES.values()))}, typed boolean default true, got {xhs_args}")
+    xhs_rewrites = xhs_body.get("Rewrite", [])
+    if len(xhs_rewrites) != 7:
+        failures.append(f"Xiaohongshu.plugin: expected 7 always-on modern [Rewrite] rules, got {len(xhs_rewrites)}")
+    xhs_actions = []
+    for line in xhs_rewrites:
+        m = MODERN_REWRITE.fullmatch(line)
+        if not m or m.group(1) != "request" or m.group(3) is not None or m.group(4) not in {"reject_dict(200)", "reject_img(200)"}:
+            failures.append(f"Xiaohongshu.plugin: unexpected always-on [Rewrite] line: {line}")
+        else:
+            xhs_actions.append(m.group(4))
+    if xhs_actions.count("reject_dict(200)") != 6 or xhs_actions.count("reject_img(200)") != 1:
+        failures.append(f"Xiaohongshu.plugin: expected 6 reject_dict(200) and 1 reject_img(200), got {xhs_actions}")
     xhs_scripts = xhs_body.get("Script", [])
     if len(xhs_scripts) != len(XHS_SWITCHES):
         failures.append(f"Xiaohongshu.plugin: expected {len(XHS_SWITCHES)} scripts, got {len(xhs_scripts)}")
     for line in xhs_scripts:
-        want = {sw for frag, sw in XHS_SWITCHES.items() if frag in line.split()[1]}
-        got = re.findall(r"enable=\{(\w+)\}", line)
+        parsed = parse_modern_script(line)
+        if not parsed:
+            failures.append(f"Xiaohongshu.plugin: expected modern [Script] syntax: {line}")
+            continue
+        pattern, script_url, opts = parsed
+        if script_url != XHS_SCRIPT:
+            failures.append(f"Xiaohongshu.plugin: unexpected script URL {script_url}")
+        if opts.get("requires_body") != "true" or opts.get("timeout") != "60" or not (opts.get("tag", "").startswith('"') and opts.get("tag", "").endswith('"')):
+            failures.append(f"Xiaohongshu.plugin: unexpected script options {opts}")
+        want = {sw for frag, sw in XHS_SWITCHES.items() if frag in pattern}
+        got = re.findall(r"^\$\{(\w+)\}$", opts.get("enable", ""))
         if len(want) != 1 or got != list(want):
-            failures.append(f"Xiaohongshu.plugin: {line.split()[1]} must have enable={{{sorted(want)}}}, got {got}")
+            failures.append(f"Xiaohongshu.plugin: {pattern} must have enable=${{{sorted(want)}}}, got {opts.get('enable')}")
     for name in FMZ200_MIRRORS:
         path = ROOT / "loon" / "plugins" / f"fmz200-{name}.plugin"
         text = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -483,20 +539,29 @@ def check_wechat_plugin(failures: list[str]) -> None:
     text = (ROOT / "loon" / "plugins" / "WeChat.plugin").read_text(encoding="utf-8")
     body = sections(text)
     args = {l.split("=", 1)[0].strip(): l.split("=", 1)[1].replace(" ", "") for l in body.get("Argument", [])}
-    if set(args) != set(WECHAT_SCRIPTS) or any(not v.startswith("switch,true,false,") for v in args.values()):
-        failures.append(f"WeChat.plugin: switches must be exactly {sorted(WECHAT_SCRIPTS)}, default true, got {args}")
+    if set(args) != set(WECHAT_SCRIPTS) or any(not v.startswith(MODERN_SWITCH_PREFIX) for v in args.values()):
+        failures.append(f"WeChat.plugin: switches must be exactly {sorted(WECHAT_SCRIPTS)}, typed boolean default true, got {args}")
     scripts = body.get("Script", [])
     got = {}
     for line in scripts:
-        enable = re.findall(r"enable=\{(\w+)\}", line)
-        path = re.findall(r"script-path=([^,\s]+)", line)
-        if len(enable) != 1 or len(path) != 1:
-            failures.append(f"WeChat.plugin: each script needs one script-path and one enable={{switch}}: {line}")
+        parsed = parse_modern_script(line)
+        if not parsed:
+            failures.append(f"WeChat.plugin: each script must use Loon 3.5.1+ syntax: {line}")
             continue
-        got[enable[0]] = (path[0], line.split()[1])
+        pattern, path, opts = parsed
+        enable = re.findall(r"^\$\{(\w+)\}$", opts.get("enable", ""))
+        if len(enable) != 1 or opts.get("requires_body") != "true":
+            failures.append(f"WeChat.plugin: each script needs requires_body=true and enable=${{switch}}: {line}")
+            continue
+        got[enable[0]] = (path, pattern, opts.get("timeout"))
     if {k: v[0] for k, v in got.items()} != WECHAT_SCRIPTS or len(scripts) != len(WECHAT_SCRIPTS):
         failures.append(f"WeChat.plugin: scripts must be {WECHAT_SCRIPTS}, got {got}")
-    mp = got.get("wx_mp_ads", ("", ""))[1]
+    if got.get("wx_unblock", ("", "", ""))[2] != "60" or got.get("wx_mp_ads", ("", "", ""))[2] != "10":
+        failures.append(f"WeChat.plugin: timeouts must stay 60/10, got {got}")
+    unblock = got.get("wx_unblock", ("", "", ""))[1]
+    if r"security\.wechat" not in unblock:
+        failures.append(f"WeChat.plugin: wx_unblock must escape dot in security\\.wechat, got {unblock}")
+    mp = got.get("wx_mp_ads", ("", "", ""))[1]
     if "getappmsgad" not in mp or re.search(mp, "https://mp.weixin.qq.com/mp/cps_product_info?action=x"):
         failures.append(f"WeChat.plugin: the official-account script must match getappmsgad only, got {mp}")
     if any(body.get(s) for s in ("Rewrite", "Rule")):
@@ -506,9 +571,9 @@ def check_wechat_plugin(failures: list[str]) -> None:
         failures.append(f"WeChat.plugin: unexpected MitM hosts {sorted(hosts)}")
 
 
-# Plugin switches (2026-10-24): [Rewrite] converted to Loon's new syntax (3.5.1+) with the official converter, each
-# line gated by one switch; classic [Script] lines carry enable={switch}. switch -> (rewrite + script lines, pattern
-# fragments). A switch only stops its own plugin; bm7 Advertising still rejects some of the same requests.
+# Plugin switches (2026-10-24; migrated to full Loon 3.5.1(983)+ syntax on 2026-12-29): [Rewrite] lines are gated
+# by "${switch} == true && "; [Script] lines use modern script(...) with enable=${switch}. switch -> (rewrite + script
+# lines, pattern fragments). A switch only stops its own plugin; bm7 Advertising still rejects some of the same requests.
 SWITCHED_PLUGINS = {
     "StartupSupplement": {
         "ss_zuche": (1, [r"apiproxy\.zuche\.com"]), "ss_1hai": (1, [r"externalimage\.1hai\.cn"]),
@@ -546,13 +611,89 @@ PHASE_ACTIONS = {
     "response": re.compile(r'response\.json\.jq\(("(?:[^"\\]|\\.)*")\)'),
 }
 
+MODERN_PLUGINS = (
+    "StartupSupplement.plugin",
+    "DaMai.plugin",
+    "NeteaseMail.plugin",
+    "XianYu.plugin",
+    "Xiaohongshu.plugin",
+    "WeChat.plugin",
+    "Weibo.plugin",
+    "AlibabaAmdc.plugin",
+    "QSearch.plugin",
+    "Umetrip.plugin",
+    "WeRead.plugin",
+)
+WEIBO_ADS_JS = "https://raw.githubusercontent.com/fmz200/wool_scripts/5d5f63fcf98bc69d5f8f1b1bae6f86a01ee4bb97/Scripts/weibo/weibo_ads.js"
+WEIBO_MAIN_FMZ_JS = "https://raw.githubusercontent.com/fmz200/wool_scripts/5d5f63fcf98bc69d5f8f1b1bae6f86a01ee4bb97/Scripts/weibo/weibo_main.js"
+WEIBO_LAUNCH_JS = "https://raw.githubusercontent.com/zmqcherish/proxy-script/1d9f51bc9a0077d81998bb503ee6158ca83faa73/weibo_launch.js"
+WEIBO_MAIN_ZMQ_JS = "https://raw.githubusercontent.com/zmqcherish/proxy-script/1d9f51bc9a0077d81998bb503ee6158ca83faa73/weibo_main.js"
+# Exact ordered Weibo [Rewrite] list (2026-12-29): the 3 reject(404) entries intentionally changed from
+# classic connection-closing reject to HTTP 404 empty body because Loon 3.5.1+ [Rewrite] has no disconnect action.
+WEIBO_EXPECTED_REWRITES = [
+    ("request", r"^https?:\/\/weibointl\.api\.weibo\.c(n|om)\/portal\.php\?a=get_coopen_ads", "reject_dict(200)"),
+    ("request", r"^https?:\/\/api\.weibo\.c(n|om)\/\d\/(cardlist\?v_f=\d|ad\/weibointl\?)", "reject_dict(200)"),
+    ("request", r"^https?:\/\/weibointl\.api\.weibo\.c(n|om)\/portal\.php\?a=hot_search_users", "reject_dict(200)"),
+    ("request", r"^https?:\/\/weibointl\.api\.weibo\.cn\/portal\.php\?a=get_searching_info", "reject_dict(200)"),
+    ("response", r"^https?:\/\/weibointl\.api\.weibo\.cn\/portal\.php\?a=trends&", 'del(.data.banner, .data.native_content) | if (.data.order | type) == "array" then .data.order |= map(select(. != "native_content")) else . end'),
+    ("request", r"^https?:\/\/weibointl\.api\.weibo\.c(n|om)\/portal\.php\?a=treehole&auth[=]", "reject_dict(200)"),
+    ("request", r"^https?:\/\/m?api\.weibo\.c(n|om)\/\d\/push\/daily", "reject_dict(200)"),
+    ("request", r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/huati\/(discovery_home_bottom_getdotinfo|mobile_discovery_searchchange)\?", "reject_dict(200)"),
+    ("request", r"^https?:\/\/bootrealtime\.uve\.weibo\.com\/v\d\/ad\/realtime", "reject_dict(200)"),
+    ("request", r"^https?:\/\/bootpreload\.uve\.weibo\.com\/v\d\/ad\/preload", "reject_dict(200)"),
+    ("request", r"^https?:\/\/sdkapp\.uve\.weibo\.com\/interface\/sdk\/(get-lbs-cell-info\.php|sdkconfig\.php)", "reject(404)"),
+    ("request", r"^https:\/\/card\.weibo\.com\/article\/m\/aj\/(reward|uvead)\?", "reject_dict(200)"),
+    ("request", r"^https:\/\/weibo\.com\/ttarticle\/x\/m\/aj\/(reward|uvead)\?", "reject_dict(200)"),
+    ("request", r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/huati\/discovery_home_bottom_channels", "reject_dict(200)"),
+    ("request", r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/chaohua\/discovery\/home_bottom\/switch", "reject_dict(200)"),
+    ("request", r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/was\/finder\/searchbarchange\?", "reject_dict(200)"),
+    ("request", r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/logservice\/service\?", "reject(404)"),
+    ("request", r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/push\/info\?", "reject(404)"),
+    ("response", r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/cardlist\?", 'del(.items[] | select(.category == "group"))'),
+]
+# Exact ordered Weibo [Script] list: first-match order is load-bearing across overlapping rules
+# (searchall, page, statuses/extend, cardlist, etc.).
+WEIBO_EXPECTED_SCRIPTS = [
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/search\/(finder|container_timeline|container_discover)\?", WEIBO_ADS_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/(page|flowpage)\?", WEIBO_ADS_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/searchall\?", WEIBO_ADS_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/container_timeline_topicpage\?", WEIBO_ADS_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/container_timeline_topic\?", WEIBO_ADS_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/extend\?", WEIBO_ADS_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/container_detail\?", WEIBO_ADS_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/groups\/allgroups\/v2", WEIBO_ADS_JS, "${MainTabFilter}"),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/comments\/mix_comments\?", WEIBO_ADS_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/(container_detail_comment|container_detail_mix)\?", WEIBO_ADS_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/container_detail_forward\?", WEIBO_ADS_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/repost_timeline\?", WEIBO_MAIN_FMZ_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/(cardlist|searchall|page|messageflow|statuses\/(unread_)?friends(\/|_)timeline|groups\/timeline|statuses\/(container_timeline|container_timeline_hot|unread_hot_timeline|extend|video_mixtimeline)|profile\/(me|container_timeline)|video\/(community_tab|remind_info|tiny_stream_video_list)|checkin\/show|(\!\/)?live\/media_homelist|comments\/build_comments|container\/get_item)", WEIBO_MAIN_FMZ_JS, None),
+    (r"^https?:\/\/(sdk|wb)app\.uve\.weibo\.com(\/interface\/sdk\/sdkad.php|\/wbapplua\/wbpullad.lua)", WEIBO_LAUNCH_JS, None),
+    (r"^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/client\/light_skin", WEIBO_MAIN_ZMQ_JS, None),
+    (r"^https?:\/\/new\.vip\.weibo\.c(n|om)\/littleskin\/preview", WEIBO_MAIN_ZMQ_JS, None),
+]
+QSEARCH_EXPECTED = [
+    ("yd", True, "https://dict.youdao.com/search?q=${item.1}"),
+    ("trc", True, "https://translate.google.com/#view=home&op=translate&sl=auto&tl=zh-CN&text=${item.1}"),
+    ("tre", True, "https://translate.google.com/#view=home&op=translate&sl=auto&tl=en&text=${item.1}"),
+    ("gh", True, "https://github.com/search?q=${item.1}"),
+    ("yt", True, "https://www.youtube.com/results?search_query=${item.1}"),
+    ("bli", True, "https://m.bilibili.com/search?keyword=${item.1}"),
+    ("wk", True, "https://zh.wikipedia.org/wiki/${item.1}"),
+    ("zh", True, "https://www.zhihu.com/search?q=${item.1}"),
+    ("db", True, "https://m.douban.com/search?query=${item.1}"),
+    ("bd", True, "https://www.baidu.com/s?wd=${item.1}"),
+    ("cn", False, "https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143465&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=cn&urlDesc="),
+    ("us", False, "https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143441&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=us&urlDesc="),
+    ("hk", False, "https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143463&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=hk&urlDesc="),
+]
+
 
 def check_switched_plugins(failures: list[str]) -> None:
     for name, switches in SWITCHED_PLUGINS.items():
         body = sections((ROOT / "loon" / "plugins" / f"{name}.plugin").read_text(encoding="utf-8"))
         args = {l.split("=", 1)[0].strip(): l.split("=", 1)[1].replace(" ", "") for l in body.get("Argument", [])}
-        if set(args) != set(switches) or any(not v.startswith("switch,true,false,") for v in args.values()):
-            failures.append(f"{name}.plugin: switches must be {sorted(switches)}, default true, got {args}")
+        if set(args) != set(switches) or any(not v.startswith(MODERN_SWITCH_PREFIX) for v in args.values()):
+            failures.append(f"{name}.plugin: switches must be {sorted(switches)}, typed boolean default true, got {args}")
 
         def owner(pattern: str) -> str | None:
             hits = [sw for sw, (_, frags) in switches.items() if any(f in pattern for f in frags)]
@@ -574,14 +715,136 @@ def check_switched_plugins(failures: list[str]) -> None:
                 failures.append(f"{name}.plugin: empty jq in {line}")
             used[sw] = used.get(sw, 0) + 1
         for line in body.get("Script", []):
-            enable = re.findall(r"enable=\{(\w+)\}", line.replace(" ", ""))
-            if len(enable) != 1 or enable[0] != owner(line.split()[1]):
-                failures.append(f"{name}.plugin: {line.split()[1]} needs one enable={{{owner(line.split()[1])}}}, got {enable}")
+            parsed = parse_modern_script(line)
+            if not parsed:
+                failures.append(f"{name}.plugin: script must use Loon 3.5.1+ syntax: {line}")
+                continue
+            pattern, _, opts = parsed
+            enable = re.findall(r"^\$\{(\w+)\}$", opts.get("enable", ""))
+            if len(enable) != 1 or enable[0] != owner(pattern) or opts.get("requires_body") != "true":
+                failures.append(f"{name}.plugin: {pattern} needs requires_body=true and enable=${{{owner(pattern)}}}, got {opts}")
                 continue
             used[enable[0]] += 1
         want = {sw: count for sw, (count, _) in switches.items()}
         if used != want:
             failures.append(f"{name}.plugin: switched lines per switch must be {want}, got {used}")
+
+
+def check_modern_plugins(failures: list[str]) -> None:
+    for filename in MODERN_PLUGINS:
+        text = (ROOT / "loon" / "plugins" / filename).read_text(encoding="utf-8")
+        versions = re.findall(r"^#!loon_version\s*=\s*(.+?)\s*$", text, re.M)
+        if versions != ["3.5.1(983)"]:
+            failures.append(f"{filename}: must declare exactly #!loon_version = 3.5.1(983), got {versions}")
+
+    # Weibo.plugin: typed MainTabFilter switch + exact ordered 19 [Rewrite] and 16 [Script] entries.
+    weibo = sections((ROOT / "loon" / "plugins" / "Weibo.plugin").read_text(encoding="utf-8"))
+    weibo_args = {l.split("=", 1)[0].strip(): l.split("=", 1)[1].replace(" ", "") for l in weibo.get("Argument", [])}
+    if set(weibo_args) != {"MainTabFilter"} or not weibo_args["MainTabFilter"].startswith(MODERN_SWITCH_PREFIX):
+        failures.append(f"Weibo.plugin: MainTabFilter must use {MODERN_SWITCH_PREFIX}, got {weibo_args}")
+    actual_weibo_rewrites = []
+    for line in weibo.get("Rewrite", []):
+        m = MODERN_REWRITE.fullmatch(line)
+        if not m or m.group(3) is not None:
+            failures.append(f"Weibo.plugin: unexpected [Rewrite] line: {line}")
+            continue
+        phase, pattern, _, action = m.groups()
+        act_m = PHASE_ACTIONS[phase].fullmatch(action)
+        if not act_m:
+            failures.append(f"Weibo.plugin: invalid {phase} action {action}")
+            continue
+        if phase == "response":
+            decoded_jq = json.loads(act_m.group(1))
+            if not decoded_jq.strip():
+                failures.append(f"Weibo.plugin: empty jq in {line}")
+            actual_weibo_rewrites.append((phase, pattern, decoded_jq))
+        else:
+            actual_weibo_rewrites.append((phase, pattern, action))
+    if actual_weibo_rewrites != WEIBO_EXPECTED_REWRITES:
+        failures.append(f"Weibo.plugin: [Rewrite] ordered list mismatch: got {len(actual_weibo_rewrites)} vs {len(WEIBO_EXPECTED_REWRITES)}")
+    # Duplicate keys in script `with` clauses must be rejected rather than silently overwritten.
+    for dup_clause in ('requires_body=true, timeout=1, timeout=60, tag="t"', 'requires_body=true, enable=${a}, enable=${b}, tag="t"'):
+        try:
+            parse_script_with(dup_clause)
+        except ValueError:
+            pass
+        else:
+            failures.append(f"parse_script_with: duplicate key must be rejected: {dup_clause}")
+    actual_weibo_scripts = []
+    for line in weibo.get("Script", []):
+        parsed = parse_modern_script(line)
+        if not parsed:
+            failures.append(f"Weibo.plugin: unexpected [Script] line: {line}")
+            continue
+        pattern, script_url, opts = parsed
+        if opts.get("requires_body") != "true" or opts.get("timeout") != "60" or not (opts.get("tag", "").startswith('"') and opts.get("tag", "").endswith('"')):
+            failures.append(f"Weibo.plugin: unexpected [Script] options {opts}")
+        actual_weibo_scripts.append((pattern, script_url, opts.get("enable")))
+    if actual_weibo_scripts != WEIBO_EXPECTED_SCRIPTS:
+        failures.append(f"Weibo.plugin: [Script] ordered list mismatch: got {len(actual_weibo_scripts)} vs {len(WEIBO_EXPECTED_SCRIPTS)}")
+
+    # QSearch.plugin: exact 13 prefix->target redirect(302, ...) rules + regex capture & boundary verification.
+    qsearch = sections((ROOT / "loon" / "plugins" / "QSearch.plugin").read_text(encoding="utf-8"))
+    qs_lines = qsearch.get("Rewrite", [])
+    if len(qs_lines) != len(QSEARCH_EXPECTED) or any(qsearch.get(s) for s in ("Script", "Argument", "Rule")):
+        failures.append(f"QSearch.plugin: expected exactly {len(QSEARCH_EXPECTED)} [Rewrite] lines only")
+    qs_compiled = []
+    for idx, (line, (prefix, has_cap, target)) in enumerate(zip(qs_lines, QSEARCH_EXPECTED)):
+        m = MODERN_REWRITE.fullmatch(line)
+        if not m or m.group(1) != "request":
+            failures.append(f"QSearch.plugin: line {idx + 1} must be request modern rewrite: {line}")
+            continue
+        _, pattern, cap_name, action = m.groups()
+        want_pat = rf"^https:\/\/duckduckgo\.com\/\?q={prefix}\+([^&]+).+" if has_cap else rf"^https:\/\/duckduckgo\.com\/\?q={prefix}&.+"
+        want_act = f'redirect(302, "{target}")'
+        if pattern != want_pat or cap_name != ("item" if has_cap else None) or action != want_act:
+            failures.append(f"QSearch.plugin: mismatch for prefix {prefix!r}: got {(pattern, cap_name, action)}")
+        qs_compiled.append((prefix, has_cap, re.compile(pattern.replace(r"\/", "/"), re.I)))
+    if len(qs_compiled) == len(QSEARCH_EXPECTED):
+        for prefix, has_cap, _ in qs_compiled:
+            sample = f"https://duckduckgo.com/?q={prefix}+test&t=iphone" if has_cap else f"https://duckduckgo.com/?q={prefix}&t=iphone"
+            hits = [(p, rx.search(sample)) for p, _, rx in qs_compiled if rx.search(sample)]
+            if len(hits) != 1 or hits[0][0] != prefix:
+                failures.append(f"QSearch.plugin: {sample} must match only {prefix!r}, got {[h[0] for h in hits]}")
+            elif has_cap and hits[0][1].group(1) != "test":
+                failures.append(f"QSearch.plugin: {sample} captured {hits[0][1].group(1)!r}, expected 'test'")
+        yd_rx = qs_compiled[0][2]
+        encoded = yd_rx.search("https://duckduckgo.com/?q=yd+%E6%B5%8B&t=iphone")
+        upper = yd_rx.search("https://duckduckgo.com/?q=YD+hello&t=iphone")
+        bare = yd_rx.search("https://duckduckgo.com/?q=yd+test")
+        if not encoded or encoded.group(1) != "%E6%B5%8B" or not upper or upper.group(1) != "hello":
+            failures.append("QSearch.plugin: percent-encoded or uppercase Safari query capture failed")
+        # Legacy ([^&]+).+ boundary preserved verbatim in this syntax-only migration (tracked as follow-up).
+        if not bare or bare.group(1) != "tes" or yd_rx.search("https://duckduckgo.com/?q=yd+x") is not None:
+            failures.append("QSearch.plugin: unexpected change in legacy ([^&]+).+ boundary")
+
+    # Umetrip.plugin: 2 modern [Rewrite] + 1 binary_body_mode=true modern [Script].
+    umetrip = sections((ROOT / "loon" / "plugins" / "Umetrip.plugin").read_text(encoding="utf-8"))
+    if umetrip.get("Rewrite") != [
+        r"request if ${url} ~= /^https?:\/\/(discardrp|startup)\.umetrip\.com\/gateway\/api\/umetrip\/native(?:\?.*)?$/i then reject(200)",
+        r"request if ${url} ~= /^https:\/\/oss\.umetrip\.com\/fs\/advert\//i then reject_img(200)",
+    ]:
+        failures.append(f"Umetrip.plugin: unexpected [Rewrite]: {umetrip.get('Rewrite')}")
+    um_scripts = umetrip.get("Script", [])
+    um_parsed = parse_modern_script(um_scripts[0]) if len(um_scripts) == 1 else None
+    if (
+        not um_parsed
+        or um_parsed[1] != "https://raw.githubusercontent.com/wenbingkun/proxy-config/cf80e249924723800a4efd98bfc42dfbf724547b/quantumultx/scripts/umetrip-safe.js"
+        or um_parsed[2] != {"requires_body": "true", "binary_body_mode": "true", "timeout": "60", "tag": '"umetrip"'}
+    ):
+        failures.append(f"Umetrip.plugin: unexpected [Script]: {um_scripts}")
+
+    # WeRead.plugin: 1 modern [Script], unanchored pattern, default timeout.
+    weread = sections((ROOT / "loon" / "plugins" / "WeRead.plugin").read_text(encoding="utf-8"))
+    wr_scripts = weread.get("Script", [])
+    wr_parsed = parse_modern_script(wr_scripts[0]) if len(wr_scripts) == 1 else None
+    if (
+        not wr_parsed
+        or wr_parsed[0] != r"https:\/\/i\.weread\.qq\.com\/(book\/(reading[sS]tat|chapterReview)|user\/profile|groups\/readerEntrance|review\/list|mobileSync)"
+        or wr_parsed[1] != "https://raw.githubusercontent.com/Maasea/sgmodule/2c2c0adba8454f16c82c05fe5ed415badcbdd3d8/Script/WeRead/weread.js"
+        or wr_parsed[2] != {"requires_body": "true", "tag": '"WeRead"'}
+    ):
+        failures.append(f"WeRead.plugin: unexpected [Script]: {wr_scripts}")
 
 
 def check_plugin_order(failures: list[str]) -> None:
@@ -647,6 +910,7 @@ def main() -> int:
     check_fmz200_plugins(failures)
     check_wechat_plugin(failures)
     check_switched_plugins(failures)
+    check_modern_plugins(failures)
     check_plugin_order(failures)
     check_plugin_icons(failures)
     check_generator(failures)
